@@ -11,6 +11,8 @@ Read before you protect a route or page, read the signed-in user, declare roles 
 - [Current user in the browser](#current-user-in-the-browser)
 - [Pages, menus and UI checks](#pages-menus-and-ui-checks)
 - [Auth events](#auth-events)
+  - [Refusing a sign-up](#refusing-a-sign-up)
+  - [Erased and deleted contacts](#erased-and-deleted-contacts)
 - [Checklist](#checklist)
 
 ## Roles
@@ -176,10 +178,28 @@ export function DealsHeader() {
 | `auth.user_format` | collector | Add fields to `context.user` of the formatted user (contacts adds `contact`). Keep it cheap: it runs on every session check. |
 | `auth.after_user_register`, `auth.login`, `auth.confirmed`, `auth.oauth_login`, `auth.after_password_change`, `auth.second_factor_enabled`, `auth.locale_changed` | announcements | React to account events. |
 | `auth.locale_resolve` | collector | Answer a person's saved language if your module stores one; ask through `resolveUserLocale()`, never by emitting it. |
-| `auth.before_user_register`, `auth.before_password_reset_send`, `auth.before_password_change` | before-hooks | Adjust the context (e.g. email params). Not for vetoing: a throw is only logged. |
+| `auth.before_user_register`, `auth.before_password_reset_send`, `auth.before_password_change` | before-hooks | Adjust the context (e.g. email params). A throw is only logged; to refuse a sign-up set `context.refused` (below). |
 | `auth.second_factor_providers_get` | collector | Register a 2FA provider ([two-factor.md](two-factor.md)). |
 
 Payloads and minimum versions: [events.md](events.md).
+
+### Refusing a sign-up
+
+Since `@dashnex/auth` 1.13.0 an `auth.before_user_register` listener can refuse a sign-up by setting `context.refused = true` on the `AuthRegistrationContext`. Nothing is created, and the visitor gets the same `"User with this email already exists"` answer as for a taken email, so the reason isn't revealed. OAuth sign-ups go through the same path. Declare `"@dashnex/auth": "^1.13.0"` in `peerDependencies`.
+
+```ts
+import type { AuthRegistrationContext } from '@dashnex/auth'
+
+export async function onBeforeUserRegister(context: AuthRegistrationContext) {
+  if (await isBlockedEmail(context.user.email)) context.refused = true
+}
+```
+
+`@dashnex/contacts` uses this to refuse the email of an erased contact.
+
+### Erased and deleted contacts
+
+Since `@dashnex/auth` 1.13.0 auth listens to the contacts removal events. `contacts.contact_delete_check` is refused for a contact whose login account is an owner or admin. On `contacts.contact_deleted` with `mode: 'erase'` the account keeps its id but can never sign in again: its email becomes `erased+<userId>@invalid`, password, codes, roles and language are cleared, sessions and OAuth links end. With `mode: 'delete'` the account is deleted. Without a `mode` (older contacts, or a merge) auth does nothing. Don't treat a user whose email ends in `@invalid` as reachable.
 
 ## Checklist
 
