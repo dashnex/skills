@@ -105,6 +105,7 @@ Common minimums (check the CHANGELOG of the package you use; "Since" notes in th
 | `contacts.optin_submitted`, `source` on `contacts.contact_created` | `"@dashnex/contacts": ">=1.9.0"` |
 | `contacts.contact_delete_check`, `contacts.contact_merge_check`, `contacts.contact_merged`, `mode` on `contacts.contact_deleted`, `erasedLookup` | `"@dashnex/contacts": ">=1.11.0"` |
 | `instrachat.message_received`, `instrachat.conversation_escalated` | `"@dashnex/instrachat": ">=1.3.1"` (optional peer) |
+| `instrachat.contact_data_removed`, `instrachat.contact_data_moved` | `"@dashnex/instrachat": ">=1.5.0"` (optional peer) |
 | Automations triggers/conditions/actions, `getAutomations` | `"@dashnex/emails": ">=1.9.1"` (optional peer) |
 
 ## Dependencies
