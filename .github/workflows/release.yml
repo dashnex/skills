@@ -1,5 +1,7 @@
 name: Release
 
+# The CLI reads releases/latest/download/skills-manifest.json, then downloads
+# releases/download/v<version>/dashnex-skills-<version>.tgz and its .sha256.
 # Publishing a release is what reaches users: the DashNex CLI installs the newest
 # compatible release on `dashnex app pull` / `module init` and refreshes it
 # (at most daily) on `dashnex dev`, `install` and `update`.
@@ -31,5 +33,6 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             "dist/dashnex-skills-${version}.tgz" \
             "dist/dashnex-skills-${version}.tgz.sha256" \
+            "dist/skills-manifest.json" \
             --title "$GITHUB_REF_NAME" \
             --generate-notes

@@ -4,6 +4,7 @@
  *
  *   dist/dashnex-skills-<version>.tgz         skills/<name>/… + skill.json in each skill + skills-manifest.json
  *   dist/dashnex-skills-<version>.tgz.sha256  hex digest of the tarball
+ *   dist/skills-manifest.json                  the manifest, published under a stable name
  *
  * skill.json ({ name, version, source }) tells the CLI which release a folder came from.
  *
@@ -45,6 +46,9 @@ execFileSync("tar", ["-czf", tarball, "-C", stage, "skills", "skills-manifest.js
   env: { ...process.env, COPYFILE_DISABLE: "1" },
 });
 rmSync(stage, { recursive: true, force: true });
+
+// Stable-named copy for releases/latest/download/skills-manifest.json (the CLI's version check).
+cpSync(join(root, "skills-manifest.json"), join(dist, "skills-manifest.json"));
 
 const sha256 = createHash("sha256").update(readFileSync(tarball)).digest("hex");
 writeFileSync(`${tarball}.sha256`, `${sha256}\n`);

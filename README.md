@@ -20,7 +20,8 @@ You normally don't install them yourself — the DashNex CLI does:
 - `dashnex app pull` installs the newest compatible release into the app (`.agents/skills/` and `.claude/skills/`).
 - `dashnex module init` installs it into the new module folder.
 - `dashnex dev`, `dashnex install` and `dashnex update` check for a newer release (at most once a day) and update it.
-- `dashnex skills update` updates now.
+- `dashnex skills install` adds them to an app or module folder; `dashnex skills update` updates them now.
+- Set `DASHNEX_SKILLS=off` to turn off the automatic installs and checks (they are also off in CI).
 
 Installed folders carry a `skill.json` with the release version. They are managed by the CLI: don't edit
 them (local edits stop automatic updates until you run `dashnex skills update --force`).
