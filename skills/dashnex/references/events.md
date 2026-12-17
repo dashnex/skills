@@ -153,6 +153,8 @@ Server events that announce what happened. Context types are exported by the emi
 | `inbox.message_sent` | `InboxMessageSentContext` | `{ inbox, message, thread, to }` | `@dashnex/inbox` 1.0 |
 | `inbox.message_spam` | `InboxMessageSpamContext` | `{ inbox, message, from }` (sender blocked) | `@dashnex/inbox` 1.0 |
 | `inbox.message_bounced` | `InboxMessageBouncedContext` | `{ inbox, message, error }` | `@dashnex/inbox` 1.0 |
+| `inbox.contact_messages_deleted` | `InboxContactMessagesDeletedContext` | `{ mode: 'erase' \| 'delete', contactId, messages }`. After the inbox deleted every message to or from an erased or deleted contact (`messages`: the `inbox_message_meta` rows as they were) | `@dashnex/inbox` 1.3.0 |
+| `inbox.contact_messages_moved` | `InboxContactMessagesMovedContext` | `{ sourceId, targetId, messages }` (`messages`: a count). After a merge re-linked inbox messages from `sourceId` to `targetId` | `@dashnex/inbox` 1.3.0 |
 | `instrachat.message_received` | `InstrachatMessageReceivedContext` | `{ conversation, message }`; visitor messages only (chat, widget, email), never AI or operator replies. After the response | `@dashnex/instrachat` 1.3.1 (needs core ≥ 1.11.0) |
 | `instrachat.conversation_escalated` | `InstrachatConversationEscalatedContext` | `{ conversation, source: 'visitor' \| 'direct' \| 'ai', lastVisitorMessage \| null }`. After the response | `@dashnex/instrachat` 1.3.1 |
 | `offers.purchase_completed` | `PurchaseCompletedContext` | `{ purchase, contact, offerId, payment, raw? }` | `@dashnex/offers` 1.x |
@@ -192,6 +194,8 @@ Since `@dashnex/contacts` 1.11.0 a contact is removed in one of two ways. **Eras
 3. **Merge** has the same pair: `contacts.contact_merge_check` (refuse) and `contacts.contact_merged` `{ source, target }` (move your rows from `source.id` to `target.id`; throw if you can't). The source row is deleted only after every listener succeeded. Merge no longer sends `contacts.contact_deleted`.
 
 `@dashnex/emails` ≥ 1.10.0 handles both events for its own data (email log, suppressions, automation enrollments), never refuses, and then emits `emails.contact_data_removed` / `emails.contact_data_moved`: listen to those, not to the contacts events, when you need emails' rows to be already scrubbed or moved.
+
+`@dashnex/inbox` ≥ 1.3.0 handles both events at listener priority 10 (before `@dashnex/emails`) and never refuses. Erase and delete do the same thing: every message to or from the person is deleted the way an admin deletes one (bodies are stored encrypted and can't be scrubbed), found by `linked_contact_id` or, for messages never linked, by the contact's original email; threads shared with other people keep their other mail, and the person's inbox address-book entries go too. Blocked senders are kept. A merge re-links messages to the target. It then emits `inbox.contact_messages_deleted` or `inbox.contact_messages_moved`, each only when something changed. Without a `mode` (contacts before 1.11.0) it does nothing.
 
 `@dashnex/products` ≥ 1.6.0 handles both events for entitlements and activations at listener priority 10 (before `@dashnex/offers`): `mode: 'delete'` deletes them and emits `products.contact_entitlements_deleted`; `mode: 'erase'` leaves them in place (they hold no personal data and stay with the kept row); a merge moves them to the target and emits `products.entitlements_moved`. It never refuses; both events are emitted only when something changed.
 

@@ -1,5 +1,9 @@
 {
-  "version": "2.0.7",
+  "version": "2.0.8",
   "minCore": "1.0.0",
-  "skills": ["dashnex", "dashnex-module", "dashnex-module-review"]
+  "skills": [
+    "dashnex",
+    "dashnex-module",
+    "dashnex-module-review"
+  ]
 }
