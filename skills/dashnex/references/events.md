@@ -95,6 +95,24 @@ await getEvents().emit('acme_crm.price_resolve', ctx, async (c) => c.price !== u
 - The context is passed by reference: every listener sees what earlier ones changed. The emitter reads the result from the same object.
 - `shouldStop(context)` runs after each listener; returning `true` skips the rest.
 - **A throwing listener is caught and logged**; the next listener still runs and `emit` does not reject. You cannot abort an operation by throwing in a listener. To deny a request, set `context.response` (see `core.params`).
+- **Exception: the emitter passes `{ throwOnError: true }`** (4th argument, since `@dashnex/core` 1.19.0). Then `emit` stops at the first listener that throws and rejects with an `EventListenerError`; the listeners before it have already run, none after it do. Only the emitter chooses this, for a flow that must not go on when a listener failed (e.g. removing a record only after every module has handled its own data). The emitting module's README says which events use it; for those, a listener that throws really does stop the operation, so throw only when your own work failed.
+
+```ts
+import { getEvents, EventListenerError, type EmitOptions } from '@dashnex/core'
+
+try {
+  await getEvents().emit('acme_crm.deal_removing', { deal: { ...deal } }, undefined, { throwOnError: true } satisfies EmitOptions)
+} catch (error) {
+  if (error instanceof EventListenerError) {
+    // error.event, error.listener (function name, '' if anonymous),
+    // error.modules (e.g. ['@acme/invoices']), error.cause (what the listener threw)
+  }
+  throw error // do not remove the deal
+}
+await removeDeal(deal.id)
+```
+
+  `EventListenerError` and the `EmitOptions` type are exported from `@dashnex/core` and `@dashnex/core/client`. Declare `"@dashnex/core": ">=1.19.0"` in `peerDependencies` when you pass `throwOnError`: older cores ignore the option and keep going.
 - `emit` returns nothing. Do not expect a return value from listeners.
 - Everything a listener does on a request delays that response. For slow work (outside calls, emails, AI), hand it to `waitUntil(promise)` from `@dashnex/core` or `context.waitUntil` (since `@dashnex/core` 1.11.0; about 30 s after the response) or to a queue ([queues.md](queues.md), [best-practices.md](best-practices.md)). Rate-limit work with an outside cost on public entry points ([abuse-protection.md](abuse-protection.md)).
 
@@ -206,7 +224,7 @@ export async function markWon(id: string, userId: string | null) {
 ```
 
 - Name: `<namespace>.<what_happened>` in the past tense (`acme_crm.deal_won`); collectors end in `_get` or `_resolve`. Use your module's namespace, never another module's prefix (`core.`, `system.`, `contacts.`, …).
-- Emit after the data is saved, never before or inside a half-finished operation.
+- Emit after the data is saved, never before or inside a half-finished operation. The one exception is an announcement that lets other modules clean up their own data before you remove yours: await it with `{ throwOnError: true }` (see [How emit behaves](#how-emit-behaves)), remove only when it resolves, and say so in the README.
 - Announcements: pass copies of your entities, so listeners can't change your state; emit through `waitUntil` so listeners never slow the response (declare `"@dashnex/core": ">=1.11.0"`). Collectors: await `emit` and read the context afterwards.
 - Export the name constants and context types from the server entry; list every event (name, when, payload, minimum version) in the README. See [../../dashnex-module/references/readme.md](../../dashnex-module/references/readme.md).
 - The context is a public contract: add fields, never rename or remove them.
@@ -217,6 +235,6 @@ export async function markWon(id: string, userId: string | null) {
 1. Every event is a collector or a past-tense announcement; no listener lets another module command yours; you never emit another module's event.
 2. Cross-module calls and reads go through exported services; foreign tables and routes are not touched.
 3. Listeners are cheap; slow or outside work goes to `waitUntil` or a queue; public entry points are rate-limited.
-4. Denials set `context.response` instead of throwing.
+4. Denials set `context.response` instead of throwing. Listeners throw only for their own failures, and that stops the flow only where the emitter passes `throwOnError`.
 5. Emitted events: namespaced, saved-then-emitted, copies, exported types, documented in the README.
 6. `peerDependencies` cover the minimum version of every event you listen to.

@@ -256,7 +256,7 @@ export async function onBeforeEmailRender(context: CoreEmailContext) {
 - Register in `listeners: [{ event, handler, priority? }]` on the server or client config (client events in `client.ts`).
 - Higher `priority` runs first (default 0).
 - Name handlers `on<Event>` and files after the event (`core.before-email-render.ts`).
-- A throw inside a listener is caught and logged by the dispatcher; it does not stop the request or other listeners. To reject a request from a `core.*` listener, set `context.response`.
+- A throw inside a listener is caught and logged by the dispatcher; it does not stop the request or other listeners. (Only an emitter that passes `{ throwOnError: true }` to `emit`, since `@dashnex/core` 1.19.0, stops at a throwing listener; see [events.md](events.md#how-emit-behaves).) To reject a request from a `core.*` listener, set `context.response`.
 - Listeners that answer every request (`core.request`, `core.route_resolve`) must be fast: no DB calls for paths you don't own.
 - Event names, contexts and the platform's public events: [events.md](events.md).
 
