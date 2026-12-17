@@ -164,6 +164,8 @@ Server events that announce what happened. Context types are exported by the emi
 | `products.entitlement_changed` | `EntitlementChangedContext` | `{ reason: 'granted' \| 'revoked' \| 'restored' \| 'updated' \| 'reset', contact, product, entitlement, … }` | `@dashnex/products` 1.2.0 |
 | `products.entitlement_activated` / `_deactivated` / `_quota_warning` / `_quota_exceeded` / `_quota_reset` | `Entitlement…Context` | activation created/released; usage ≥ 80 % / 100 %; quota reset (emitted by offers) | `@dashnex/products` 1.0.5 |
 | `products.product_created` / `_updated` | | `{ product }` | `@dashnex/products` 1.1.0 |
+| `products.contact_entitlements_deleted` | `ContactEntitlementsDeletedContext` | `{ contactId, entitlements, activations }`. After products deleted a deleted contact's entitlements and activations (`mode: 'delete'` only; rows as they were) | `@dashnex/products` 1.6.0 |
+| `products.entitlements_moved` | `EntitlementsMovedContext` | `{ from, to, entitlements, activations }` (ids). After a merge moved entitlements and activations from `from` to `to` | `@dashnex/products` 1.6.0 |
 | `auth.after_user_register` | `AuthRegistrationContext` | `{ user, firstName, lastName, image?, oauthProviderId? }` | `@dashnex/auth` 1.0 |
 | `auth.login` / `auth.confirmed` | | `{ user }` | `@dashnex/auth` 1.0 |
 | `auth.oauth_login` | `OAuthLoginContext` | `{ user, oauthUser, provider }` | `@dashnex/auth` 1.0 |
@@ -187,6 +189,8 @@ Since `@dashnex/contacts` 1.11.0 a contact is removed in one of two ways. **Eras
 3. **Merge** has the same pair: `contacts.contact_merge_check` (refuse) and `contacts.contact_merged` `{ source, target }` (move your rows from `source.id` to `target.id`; throw if you can't). The source row is deleted only after every listener succeeded. Merge no longer sends `contacts.contact_deleted`.
 
 `@dashnex/emails` ≥ 1.10.0 handles both events for its own data (email log, suppressions, automation enrollments), never refuses, and then emits `emails.contact_data_removed` / `emails.contact_data_moved`: listen to those, not to the contacts events, when you need emails' rows to be already scrubbed or moved.
+
+`@dashnex/products` ≥ 1.6.0 handles both events for entitlements and activations at listener priority 10 (before `@dashnex/offers`): `mode: 'delete'` deletes them and emits `products.contact_entitlements_deleted`; `mode: 'erase'` leaves them in place (they hold no personal data and stay with the kept row); a merge moves them to the target and emits `products.entitlements_moved`. It never refuses; both events are emitted only when something changed.
 
 Store `contact_id` on your rows and find them by id. Don't rely on `ON DELETE CASCADE` to the `contacts` table: an erase deletes nothing, and a cascade on delete removes your rows before you hear about it.
 
