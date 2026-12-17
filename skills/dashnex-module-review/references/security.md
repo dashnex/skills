@@ -110,6 +110,7 @@ minimum version as a (optional, if the app may not have it) peer. Known:
 | Instead of | Listen to |
 |---|---|
 | Hooking contact routes / reading contact tables | `contacts.contact_created`, `contacts.contact_updated`, `contacts.contact_deleted`, `contacts.tag_added`, `contacts.tag_removed`, … |
+| Hooking contact delete/merge routes, `ON DELETE CASCADE` to `contacts` | `contacts.contact_delete_check` (refuse), `contacts.contact_deleted` with `mode` (erase or delete your data, throw on failure), `contacts.contact_merge_check` / `contacts.contact_merged` (`@dashnex/contacts` ≥ 1.11.0) |
 | Hooking opt-in form routes | `contacts.optin_submitted`; `source` on `contacts.contact_created` (`@dashnex/contacts` ≥ 1.9.0, after the response) |
 | `emails.email_received` plus an own list of support addresses | `inbox.message_received` / `_sent` / `_spam` / `_bounced` (`@dashnex/inbox`, after routing and blocked-sender filtering) |
 | Hooking chat routes | `instrachat.message_received`, `instrachat.conversation_escalated` (`@dashnex/instrachat` ≥ 1.3.1, after the response) |

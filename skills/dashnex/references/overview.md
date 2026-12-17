@@ -147,7 +147,7 @@ Packages published under `@dashnex`. Each one's `README.md` (in `node_modules/@d
 
 | Package | Purpose |
 |---|---|
-| `@dashnex/contacts` | Contacts (leads and customers), tags, custom fields, opt-in forms, user profiles, import, contact language |
+| `@dashnex/contacts` | Contacts (leads and customers), tags, custom fields, opt-in forms, user profiles, import, contact language, erasing a person's data (right to be forgotten) |
 | `@dashnex/emails` | Transactional templates, broadcast campaigns, suppression list, delivery tracking, email webhooks |
 | `@dashnex/products` | Products and variants |
 | `@dashnex/offers` | Offers and checkouts (one-time, subscription, usage-based, dynamic pricing set by another module), Stripe and DashNex Pay, purchases, subscriptions, invoices, coupons, entitlements |
