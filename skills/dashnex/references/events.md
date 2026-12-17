@@ -171,6 +171,8 @@ Server events that announce what happened. Context types are exported by the emi
 | `auth.second_factor_enabled` | `SecondFactorEnabledContext` | `{ user, providerId, destination, destinationType }` | `@dashnex/auth` 1.10.10 |
 | `auth.locale_changed` | `AuthLocaleChangedContext` | `{ user, locale, previous }` after a user's choice is saved to their account. The browser event of the same name (core ≥ 1.17.0) has only `{ locale }`: return early when `context.user` is missing. `@dashnex/contacts` ≥ 1.10.0 copies it to the contact | `@dashnex/auth` 1.12.0 |
 | `emails.email_received` | `EmailReceivedContext` | `{ email, stopProcessing }`. Raw inbound mail before inbox routing; prefer `inbox.message_received` | `@dashnex/emails` |
+| `emails.contact_data_removed` | `ContactDataRemovedContext` | `{ contact, mode: 'erase' \| 'delete', emailIds, suppressions, enrollments }`. After emails scrubbed a removed contact's email log (`emailIds`: the anonymised log rows, ids only) and cleared (erase) or deleted (delete) their suppressions and automation enrollments | `@dashnex/emails` 1.10.0 |
+| `emails.contact_data_moved` | `ContactDataMovedContext` | `{ source, target, emailIds, suppressions, enrollments }`. After a merge moved emails' rows from `source` to `target`; rows as they are after the move | `@dashnex/emails` 1.10.0 |
 
 `raw` on offers events is the verified payment-processor payload: read-only, shared by all listeners. Contacts in `contacts.*` contexts carry `locale` (`string | null`, a language the app offers) since `@dashnex/contacts` 1.10.0. Full field lists: each module's README.
 
@@ -183,6 +185,8 @@ Since `@dashnex/contacts` 1.11.0 a contact is removed in one of two ways. **Eras
    - Contacts emits it with `{ throwOnError: true }` ([How emit behaves](#how-emit-behaves)). **If you can't finish, throw**: the event stops, contacts leaves its own row as it was, and the admin sees your module's name and the error. Never swallow the error.
    - Listeners before yours may already have run, and a retry sends the event again to every module (for an erase, with the already-erased row). Make your change in **one D1 batch** and make the listener **idempotent**.
 3. **Merge** has the same pair: `contacts.contact_merge_check` (refuse) and `contacts.contact_merged` `{ source, target }` (move your rows from `source.id` to `target.id`; throw if you can't). The source row is deleted only after every listener succeeded. Merge no longer sends `contacts.contact_deleted`.
+
+`@dashnex/emails` ≥ 1.10.0 handles both events for its own data (email log, suppressions, automation enrollments), never refuses, and then emits `emails.contact_data_removed` / `emails.contact_data_moved`: listen to those, not to the contacts events, when you need emails' rows to be already scrubbed or moved.
 
 Store `contact_id` on your rows and find them by id. Don't rely on `ON DELETE CASCADE` to the `contacts` table: an erase deletes nothing, and a cascade on delete removes your rows before you hear about it.
 
