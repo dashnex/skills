@@ -14,4 +14,5 @@ jobs:
         with:
           node-version: 22
       - run: node scripts/lint.mjs
+      - run: node scripts/index.mjs --check
       - run: node scripts/build.mjs

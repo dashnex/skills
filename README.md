@@ -35,13 +35,15 @@ skills/<name>/references/     the documentation, one topic per file
 skills-manifest.json          release version, minimum @dashnex/core, skills in the bundle
 scripts/lint.mjs              frontmatter, size, links, no private content
 scripts/build.mjs             dist/dashnex-skills-<version>.tgz (+ .sha256)
+scripts/index.mjs             INDEX.md for pre-2.0 installs that fetch docs from main
 ```
 
 ## Contributing
 
 1. Edit a file under `skills/<name>/references/` (or add one and link it from that skill's `SKILL.md`).
    Verify names, signatures and versions against the `@dashnex/*` source — the code is the truth.
-2. `node scripts/lint.mjs`
+2. `node scripts/lint.mjs` and `node scripts/index.mjs` (regenerates `INDEX.md`, which skill installs
+   older than v2.0.0 still fetch from `main` — never delete it or the paths it lists).
 3. Open a PR. Merging to `main` does **not** reach users.
 
 This repository is public: no secrets, internal hosts, private repository links or personal data.
