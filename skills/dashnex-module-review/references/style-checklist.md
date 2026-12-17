@@ -1,0 +1,105 @@
+# Style guide checklist
+
+How to review a module against the DashNex Developer Style Guide section by section: what to look for
+in source or compiled `dist/`, what isn't checkable, what isn't a finding, and how to write the finding.
+Read it for step 4 of a review; the rules themselves are in
+[style-guide.md](../../dashnex/references/style-guide.md) — read the guide completely first.
+
+## Contents
+
+- [Ground rules](#ground-rules)
+- [Finding format and severity](#finding-format-and-severity)
+- [Section by section](#section-by-section)
+- [Marketplace rules](#marketplace-rules)
+- [UI checks](#ui-checks)
+- [Not checkable from dist](#not-checkable-from-dist)
+
+## Ground rules
+
+- **Read only.** Don't install, import, require or run the package.
+- **Cite the section.** Every style finding names the guide section: "(Style Guide § Error Handling)".
+- **Only ask for what the developer controls.** Refactoring (deduplication, extracting shared code,
+  moving logic between layers) only within this package. Code duplicated from or overlapping with
+  `@dashnex/*` or another module is not a finding. Never suggest moving code into `@dashnex/core` or any
+  other package — this applies to the guide's own "Separation of Responsibilities" and "Code
+  Organization" advice about shared packages, which is for platform developers.
+- **No security here** unless a style rule covers it (e.g. Authorization, `sql.raw`). Security issues go
+  to [security.md](security.md).
+- Don't report minification or missing source maps.
+- On a new version, focus on changed code; report pre-existing issues as "pre-existing".
+
+## Finding format and severity
+
+One per line:
+
+```
+SEVERITY | style | file:line | title | detail (Style Guide § <section>) | suggested fix
+```
+
+Severity follows [report-format.md](report-format.md#severity). For style:
+
+- **low** (`Consider:`) — an ordinary rule break that doesn't change behaviour (naming, parameter shape,
+  layer placement, missing empty lines, `any` types).
+- **medium** (`Fix:`) — a rule break with a real effect: wrong status codes or response shapes that break
+  clients, N+1 queries or full scans on growing tables, missing Zod validation on user input, errors
+  swallowed so the UI shows success, logs on every request without the `DEBUG` check, broken UI for
+  owners or visitors.
+- **high** — only when the style issue also breaks the app or exposes data (usually reported under
+  security instead).
+
+## Section by section
+
+Walk the guide in order. For each rule, check the code; skip what can't be judged and list it at the end.
+
+| Guide section | Look for |
+|---|---|
+| **REST API Design** | Route list (`src/routes/`, `dist/routes/index.js`): methods match the operation (`GET` read, `POST` create, `PATCH`/`PUT` update, `DELETE` delete); no verb postfixes on CRUD (`POST …/bulk/delete`); paths name resources; RESTful nesting `/api/<namespace>/<entity>/:id/<relation>`. Also the namespace rule ([marketplace-rules.md](marketplace-rules.md#namespace)). |
+| **Response Format** | Handlers return plain objects / `{ data, status }` / nothing; no `new Response(JSON.stringify(…))` except streaming; no `return { error, status }`. |
+| **Error Handling** | No `try/catch` in route handlers that turns errors into responses; known conditions throw `HttpError(message, status)` from `@dashnex/core`; Zod errors left to `core.error`. |
+| **Headers** | No manual `Content-Type` or other headers the framework or `authFetch` already sets. |
+| **Architecture / Layer Responsibilities** | Handlers thin (extract params, current user, call service, return) — no business logic, Zod parsing or DB calls in handlers; services own validation, queries and rules and return entities, booleans or `{ items, total }` — never `Response` objects or ad-hoc error envelopes; services imported as singletons, not passed as parameters; MCP tools and External API handlers are thin wrappers over services. |
+| **Input Validation** | Every user input (route body/query/params, MCP args, External API bodies, webhook payloads, settings forms) parsed with a Zod schema; no hand-written checks duplicating a schema. |
+| **Function Parameters** | Services take entity objects, not IDs; few required args as positional params; options object only for many optional fields; `Date` not `string` for dates; no `any`, `unknown` or `Record<string, unknown>` where a type is known. |
+| **Naming** | No `Array`/`String`/`List` in variable names; self-descriptive reusable service method names; boolean methods read as questions (`hasAccess`, `isActive`). |
+| **Query Design** | Related data fetched with JOINs instead of post-processing loops. |
+| **Logging** | `console.log`/`info`/`debug`/`warn` wrapped in `process.env.DEBUG && …`. `console.error` is always allowed. |
+| **Return Types** | Full entities (joined relations as nested objects), not cherry-picked column objects; aggregates structured around entities; declared return types. |
+| **Authorization** | No redundant checks when the route's `roles` already guarantee access; role hierarchy respected (`owner` ⊃ `admin` ⊃ `user`); guards in separate files. Missing checks are security findings. |
+| **Database / Migrations** | No `CHECK` constraints for value lists; indexed lookups instead of scans; `COUNT(*)` instead of loading rows; no N+1; similar queries combined; no `sql.raw` with interpolation; **no transactions** (D1); migrations of one feature merged; TypeScript migrations use `ctx.execute` / `ctx.query` with `?` placeholders, are self-contained (no `../src` imports) and have `down()` when reversible. Never ask to rename a table. |
+| **Separation of Responsibilities / Where Code Belongs** | Only the cross-module rule applies to marketplace modules: no direct queries on another module's tables or duplicated logic of another module — use its exported service or events. |
+| **Code Organization** | No dead code or unused files; models exported from the server entry; standalone functions outside classes; empty lines between logical blocks and before `return`. |
+| **Use Framework Features** | Built-in utilities used (route handler `params` argument, `authFetch`, `@dashnex/ui` components, `HttpError`) instead of re-implementations. |
+| **Frontend Data Fetching** | No `fetch().then().catch()` chains in components; client service functions in `services/client/` called with `async`/`await`. |
+| **General** | No artificial limits without a technical reason; no re-implementation of what the framework already does. |
+
+For compiled code: route and page arrays, `HttpError` usage, `sql.raw`, `console.*` calls, `fetch`
+chains in components, transactions, migrations (shipped as source) and `package.json` are all readable
+in `dist/`; most naming and formatting rules are not.
+
+## Marketplace rules
+
+Check the marketplace rules in the same pass and cite them as "§ Marketplace: <rule>" (they are not in
+the guide): namespace, minAppVersion, translations, platform libraries, events, widgets —
+[marketplace-rules.md](marketplace-rules.md).
+
+## UI checks
+
+When the module can be run (for example your own module in a local app), open every
+page, dialog, drawer, popover, dropdown, tab, filter and detail view, in the empty / not-configured state
+and with data, as the lowest role that can see each page. Then:
+
+- **Dark theme:** the main page in its main state, its busiest dialog or panel, and one more page —
+  look for unreadable text, white boxes, hard-coded colours.
+- **Mobile:** every page — look for content cut off or scrolling sideways.
+- Everywhere: untranslated, placeholder or raw-key text; raw error messages or stack traces; broken
+  images or icons; overlapping or misaligned layout; controls that look disabled or missing; another
+  business's or user's data on screen.
+
+Each problem is a style finding (security if it leaks data). Describe what the page shows ("Settings in
+dark theme: labels are unreadable"); never refer to screenshots or the test setup by name in a finding.
+
+## Not checkable from dist
+
+End the style section with a short comma-separated list of rules that couldn't be judged from compiled
+output (e.g. "Naming of local variables, empty lines between blocks, `any` types, handler parameter
+types"). An author reviewing their own source checks these too.

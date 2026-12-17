@@ -1,35 +1,55 @@
 # DashNex Skills
 
-Central knowledge base for the DashNex framework. Provides documentation and agent skills used when working on any DashNex project.
+Agent skills for building on [DashNex](https://dashnex.io): the full framework documentation, the
+module development lifecycle, and the marketplace review criteria. They work with any agent that
+loads `SKILL.md` skills (Claude Code, Codex, Cursor and others).
 
-## Contents
+| Skill | Use it for |
+|---|---|
+| [`dashnex`](skills/dashnex/SKILL.md) | Writing code in a DashNex app or module: routes, pages, UI, database, events, auth, MCP, External API, Automations, bindings, CLI, style guide |
+| [`dashnex-module`](skills/dashnex-module/SKILL.md) | Creating a marketplace module and shipping it: `module init`, develop, version, README, `module submit` |
+| [`dashnex-module-review`](skills/dashnex-module-review/SKILL.md) | Reviewing a module (or self-reviewing before submit) against the marketplace requirements |
 
-- **[INDEX.md](INDEX.md)** — Index of all available documentation topics
-- **[docs/](docs/)** — Framework documentation (architecture, conventions, module guides)
-- **[skills/](skills/)** — Agent skills that consume this repository
+Each skill is self-contained: `SKILL.md` routes the agent to the file it needs in `references/`.
+Nothing is fetched at runtime.
 
-## Using the documentation
+## How they get installed
 
-Documents are fetched directly from GitHub so they are always up to date:
+You normally don't install them yourself — the DashNex CLI does:
+
+- `dashnex app pull` installs the newest compatible release into the app (`.agents/skills/` and `.claude/skills/`).
+- `dashnex module init` installs it into the new module folder.
+- `dashnex dev`, `dashnex install` and `dashnex update` check for a newer release (at most once a day) and update it.
+- `dashnex skills update` updates now.
+
+Installed folders carry a `skill.json` with the release version. They are managed by the CLI: don't edit
+them (local edits stop automatic updates until you run `dashnex skills update --force`).
+
+Without the CLI: `npx skills add dashnex/skills`.
+
+## Repository layout
 
 ```
-https://raw.githubusercontent.com/dashnex/skills/main/{path}
+skills/<name>/SKILL.md        entry point: when to use, rules, task → reference table
+skills/<name>/references/     the documentation, one topic per file
+skills-manifest.json          release version, minimum @dashnex/core, skills in the bundle
+scripts/lint.mjs              frontmatter, size, links, no private content
+scripts/build.mjs             dist/dashnex-skills-<version>.tgz (+ .sha256)
 ```
-
-Start from [INDEX.md](INDEX.md) to discover what is available, then fetch the specific topic you need.
-
-## Using the `dashnex` skill
-
-The [`dashnex`](skills/dashnex/SKILL.md) skill exposes this knowledge base to any agent runtime that supports the skill format (Claude Code, Cursor, and other LLM tools that load `SKILL.md` files). Invoke it with a topic to pull the relevant guide:
-
-```
-/dashnex <topic>
-```
-
-Without a topic, the skill lists available entries from the index and asks which one to load.
 
 ## Contributing
 
-1. Add or edit a document under [`docs/`](docs/).
-2. Register it in [INDEX.md](INDEX.md) with a short description.
-3. Commit and push to `main` — consumers fetch from `main` directly, so changes take effect immediately.
+1. Edit a file under `skills/<name>/references/` (or add one and link it from that skill's `SKILL.md`).
+   Verify names, signatures and versions against the `@dashnex/*` source — the code is the truth.
+2. `node scripts/lint.mjs`
+3. Open a PR. Merging to `main` does **not** reach users.
+
+This repository is public: no secrets, internal hosts, private repository links or personal data.
+
+## Releasing
+
+1. Bump `version` in `skills-manifest.json` (semver: patch for fixes, minor for new topics, major for
+   restructures); raise `minCore` only when the docs require a newer `@dashnex/core`.
+2. Merge, then tag: `git tag v2.1.0 && git push origin v2.1.0`.
+3. The Release workflow lints, builds and publishes the GitHub release. The CLI picks it up on the next
+   pull, init, or daily check.
