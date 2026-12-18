@@ -220,7 +220,7 @@ Reuse these instead of building your own. Import from the module's `/client` ent
 | Translations, locale, formatting | `useTranslations`, `useLocale`, `useFormatter` | `@dashnex/core/client` |
 | App settings (key/value) | `useOptions()` → `use(keys)`, `put(values)`, `del(key)` ([bindings.md](bindings.md#options-settings-storage)) | `@dashnex/system/client` |
 | File/image upload | `Upload` (base64 to `/api/uploads/:key`, 10 MB default) | `@dashnex/system/client` |
-| Rich text (Lexical) | `Editor` (`initialHtml`, `onChange(html)`, `config`) | `@dashnex/system/client` |
+| Rich text (Lexical) | `Editor` (`initialHtml`, `onChange(html)`, `config`); since `@dashnex/system` 1.20.0 its code (and `ImageResizer`'s) loads on first render — call `Editor.preload()` to fetch it earlier | `@dashnex/system/client` |
 | Render stored HTML with embeds | `HtmlContent` | `@dashnex/system/client` |
 | Dashboard widgets | `Widgets` (`position`, `cols`, `readonly`) | `@dashnex/system/client` |
 | Placeholder | `ComingSoon` | `@dashnex/system/client` |

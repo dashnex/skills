@@ -122,6 +122,7 @@ export const pages: AuthPage[] = [
 
 - `lazyComponent(loader, { fallback? })` returns a component with `preload(): Promise<Component>` (fetches once) and `loaded` (the real component once fetched). The loader resolves to a module with a `default` export or to the component itself. `fallback` is shown while the code loads (default: nothing).
 - A page with `roles` is wrapped in `RoleGuard`, so a viewer without the role never renders it and never downloads its code.
+- Since `@dashnex/system` 1.20.0, `AuthPage` fetches a lazy page's code (and the owning module's translations) before showing it, so navigation shows no blank frame — only for viewers who pass the page's `roles`.
 - A failed fetch (e.g. a chunk from an older deploy) is retried on the next render.
 - Use it for UI that listeners inject too (settings blocks, account tabs, contact tabs): `component: lazyComponent(() => import('../components/Billing.js').then((m) => m.Billing))`.
 - Server-rendered pages (`ssr: true` or claimed in `core.page_resolve`) may be lazy: `resolvePage` loads the code before rendering and returns the real component; if loading fails it logs the error and returns `render: 'browser'`.
