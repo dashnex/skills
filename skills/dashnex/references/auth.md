@@ -170,6 +170,7 @@ export function DealsHeader() {
 - Menu items: `roles` on menu items hides them; see [menu.md](menu.md).
 - Components: `<RoleGuard roles="admin" mode="any" fallback={<AccessDenied />}>…</RoleGuard>` and `hasRole(user, …)` from `@dashnex/auth/client` hide controls. UX only; the server must enforce.
 - Sign-in UI: `ThirdPartyLoginButtons`, `SocialLoginButton`, `useRegistrationProtection` and the password and 2FA blocks are exported from `@dashnex/auth/client`; adding your own OAuth provider (`auth.providers_get`, `auth.provider_meta_get`) is documented in the `@dashnex/auth` README.
+- Password rules: `passwordSchema` (the zod schema for a new password) is exported from `@dashnex/auth` only since `@dashnex/auth` 1.15.0; validate passwords on the server. Browser code keeps `getPasswordStrength`, `PASSWORD_RULES` and `STRONG_PASSWORD_LENGTH` from `@dashnex/auth/client` for strength meters and hints.
 
 ## Auth events
 
