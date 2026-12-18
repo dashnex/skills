@@ -24,7 +24,7 @@ default exports, or add an entry point (`./worker`, CLI commands, `public/` asse
 - It imports `<pkg>/client` for every module (required) and `<pkg>` (server entry) when `dist/server.js` exists (linked modules: `src/server.ts`), and builds two registries in the generated `src/dashnex/client.ts` and `src/dashnex/server.ts`.
 - Registry key = **module key**: `@dashnex/contacts` → `contacts`; any other scope keeps the full name (`@acme/crm`); unscoped stays as is; the app's own entries are `app`. The key is also the translation namespace and the migration-tracking key.
 - Modules are registered in alphabetical order, then `app`. On a duplicate route (same method + path) the later one silently wins — never reuse another module's paths.
-- Page paths are also read **statically** from `src/pages/index.ts(x)` (linked) or `dist/pages/index.js` (installed) with a regex for `path: '<literal>'`, to build the server's page manifest. Keep that file and write paths as string literals.
+- Page paths are also read **statically** from `src/pages/index.ts(x)` (linked) or `dist/pages/index.js` (installed) with a regex for `path: '<literal>'`, to build the server's page manifest. Keep that file and write paths as string literals. A module that declares pages only inside `client.ts` still works (since `@dashnex/core` 1.21.1), but while it is installed the server sends unknown paths to the browser instead of answering 404.
 
 ## File structure
 

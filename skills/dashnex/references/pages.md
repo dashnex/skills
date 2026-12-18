@@ -33,7 +33,7 @@ Module pages are resolved and rendered **in the browser**. The app's catch-all `
 
 No match → the app's own `src/app/` pages get a real document load; if nothing serves the path, the 404 page.
 
-Pages with `ssr: true` render on the server instead (see [Server-rendered pages](#server-rendered-pages)). A path that no module page, app page, `core.page_resolve` listener or `src/app/` route claims answers a real HTTP 404 from the server (since `@dashnex/core` 1.20.0).
+Pages with `ssr: true` render on the server instead (see [Server-rendered pages](#server-rendered-pages)). A path that no module page, app page, `core.page_resolve` listener or `src/app/` route claims answers a real HTTP 404 from the server (since `@dashnex/core` 1.20.0). Exception (since `@dashnex/core` 1.21.1): while any installed module declares pages only inline in its `client.ts` (no `src/pages/index` file), the server cannot list all paths, so unknown paths render in the browser instead of getting a server 404. Declare pages in `src/pages/index.tsx` and import them into `client.ts` to keep real 404s.
 
 ## Registering pages
 
