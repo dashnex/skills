@@ -86,7 +86,7 @@ export const pages: AuthPage[] = [
 | `path` | `string` | Browser path pattern. Must be a **string literal**: the build reads page paths from this file with a regex to tell the server which module owns a path. |
 | `title` | `string` | Document title (`<title>`), set on the client. Use a getter over a translator. |
 | `description` | `string?` | `<meta name="description">`, set on the client. |
-| `component` | `({ params, searchParams }) => ReactElement` | The page; must be `'use client'`. |
+| `component` | `React.ComponentType<any>` | The page; must be `'use client'`. Rendered with `params`, `searchParams` and `props`. Any React component, including one from [`lazyComponent()`](#loading-page-code-on-demand) (accepted by the type since `@dashnex/types` 1.10.1). |
 | `roles` | `string[]?` | Who may see it; others get `AccessDenied`. UI only — see [Access by role](#access-by-role). |
 | `layout` | `string \| Component \| null \| undefined` | See [Layouts](#layouts). Omitted = `AuthenticatedLayout` (sign-in required). |
 | `metadata` | `Metadata \| (props, parent) => Promise<Metadata>` | Server-rendered metadata; read only when the page is also registered on the server. See [SEO](#seo-metadata-and-sitemap). |
