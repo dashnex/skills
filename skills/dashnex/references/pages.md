@@ -7,6 +7,7 @@ page props, layouts, access by role, titles, page events, SEO metadata, settings
 
 - [How a page is rendered](#how-a-page-is-rendered)
 - [Registering pages](#registering-pages)
+- [Loading page code on demand](#loading-page-code-on-demand)
 - [Paths and matching](#paths-and-matching)
 - [The page component](#the-page-component)
 - [Layouts](#layouts)
@@ -91,6 +92,41 @@ export const pages: AuthPage[] = [
 | `metadata` | `Metadata \| (props, parent) => Promise<Metadata>` | Server-rendered metadata; read only when the page is also registered on the server. See [SEO](#seo-metadata-and-sitemap). |
 | `ssr` | `boolean?` | Render the page on the server for every visitor. Only for pages whose first render needs no viewer and shows real content. Since `@dashnex/types` 1.10.0. |
 | `props` | `Record<string, unknown>?` | Serializable data spread into `component`. Filled by the `core.page_resolve` event (server) or by page listeners (browser). Since `@dashnex/types` 1.10.0. |
+
+## Loading page code on demand
+
+Since `@dashnex/core` 1.21.0 (declare it in `peerDependencies`). Every page imported directly into `src/pages/index.tsx` ships in the client bundle every visitor downloads. Wrap the import in `lazyComponent` from `@dashnex/core/client` so the page's code (and everything it imports) is fetched the first time the page renders:
+
+```tsx
+// src/pages/index.tsx
+import type { AuthPage } from '@dashnex/types'
+import { getTranslations, lazyComponent } from '@dashnex/core/client'
+
+const t = getTranslations('@acme/crm')
+
+export const pages: AuthPage[] = [
+  {
+    path: '/admin/acme/crm/deals',
+    get title() { return t('meta.deals.title') },
+    roles: ['acme_crm:read'],
+    component: lazyComponent(() => import('./DealsPage.js')),                        // default export
+  },
+  {
+    path: '/admin/acme/crm/deals/:id',
+    get title() { return t('meta.deal.title') },
+    roles: ['acme_crm:read'],
+    component: lazyComponent(() => import('./DealViewPage.js').then((m) => m.DealViewPage)), // named export
+  },
+]
+```
+
+- `lazyComponent(loader, { fallback? })` returns a component with `preload(): Promise<Component>` (fetches once) and `loaded` (the real component once fetched). The loader resolves to a module with a `default` export or to the component itself. `fallback` is shown while the code loads (default: nothing).
+- A page with `roles` is wrapped in `RoleGuard`, so a viewer without the role never renders it and never downloads its code.
+- A failed fetch (e.g. a chunk from an older deploy) is retried on the next render.
+- Use it for UI that listeners inject too (settings blocks, account tabs, contact tabs): `component: lazyComponent(() => import('../components/Billing.js').then((m) => m.Billing))`.
+- Server-rendered pages (`ssr: true` or claimed in `core.page_resolve`) may be lazy: `resolvePage` loads the code before rendering and returns the real component; if loading fails it logs the error and returns `render: 'browser'`.
+- Helpers: `isLazyComponent(c)`, `loadComponent(c)` (awaits the real component; returns a plain component as is), `loadedComponent(c)` (the real component if already loaded, else `undefined`).
+- Keep the page list file itself small: import only `lazyComponent`, translators and types there.
 
 ## Paths and matching
 
@@ -291,6 +327,7 @@ export function onAdminSettingsGet(context: AdminSettingsGetContext) {
 
 - [ ] Paths are literals under `/admin/<namespace>/…` (admin) or `/<namespace>/…`; specific before parameterized
 - [ ] Components are `'use client'`, unwrap `params` with `use()`, fetch through client services
+- [ ] Page components are imported through `lazyComponent(() => import(...))`, not directly
 - [ ] Public pages set a non-authenticated layout; admin pages set `roles`
 - [ ] Every API route the page calls has its own `roles`/guards
 - [ ] `title`/`description` are getters over translations under `meta.*`

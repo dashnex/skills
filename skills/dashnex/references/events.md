@@ -81,6 +81,16 @@ export async function onContactCreated(context: ContactCreatedContext, event: st
 - Listening to an event of a module the app may not have is safe: the listener never runs. Declare that module as an optional peer and its minimum version (see [module-config.md](module-config.md)).
 - Programmatic registration: `getEvents().on(event, handler, priority?, module?)` or `getEvents().register({ event, handler, priority })`. On the client pass `module` (your module key) when the handler renders your UI, so your translations load first. Prefer the `listeners` array.
 - `getEvents()` comes from `@dashnex/core` on the server and `@dashnex/core/client` in the browser. Never import the server entry into client code.
+- Browser listeners of events that fire only on some pages (an admin contact page, the account page, the editor) can load their code on demand with `lazyListener` from `@dashnex/core/client` (since `@dashnex/core` 1.21.0). The handler and everything it imports, e.g. the components it injects, are fetched the first time the event fires; the emit waits for the fetch, and a failed fetch is retried on the next emit. Keep listeners of events every page emits (menus, layouts, scripts) eager.
+
+  ```ts
+  // src/client.ts
+  import { lazyListener } from '@dashnex/core/client'
+
+  listeners: [
+    { event: 'contacts.contact_get', handler: lazyListener(() => import('./listeners/contacts.contact-get.js').then((m) => m.onContactsContactGet)) },
+  ]
+  ```
 
 ## How emit behaves
 
