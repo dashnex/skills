@@ -132,6 +132,8 @@ For every request a route handles, the router emits these server events with one
 
 Page requests that no route claims go to the app's pages and get none of these events. `core.request` and friends are infrastructure hooks: don't parse other modules' request or response bodies in them.
 
+Server event `core.page_resolve` (`PageResolveContext`, since `@dashnex/core` 1.20.0) runs for every page request so a module can claim, enrich, withdraw or defer a page: see [pages.md](pages.md#server-rendered-pages).
+
 Client page events (browser, `client.ts`): `core.before_page_load` / `core.after_page_load` (core `Page` component) and `system.before_page_load` / `system.after_page_load` (`@dashnex/system` `AuthPage`; unset `context.page` to answer 404). See [pages.md](pages.md). Language switch: `auth.locale_changed` with `{ locale }` on the client since `@dashnex/core` 1.17.0 (`core.locale_changed` before that, now removed); on the server `@dashnex/auth` emits it with `{ user, locale, previous }` since 1.12.0.
 
 ## Public domain events to listen to

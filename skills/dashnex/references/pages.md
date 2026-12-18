@@ -14,6 +14,7 @@ page props, layouts, access by role, titles, page events, SEO metadata, settings
 - [Titles and translations](#titles-and-translations)
 - [Navigation](#navigation)
 - [Page events](#page-events)
+- [Server-rendered pages](#server-rendered-pages)
 - [SEO metadata and sitemap](#seo-metadata-and-sitemap)
 - [Admin settings and account tabs](#admin-settings-and-account-tabs)
 - [App pages](#app-pages)
@@ -30,6 +31,8 @@ Module pages are resolved and rendered **in the browser**. The app's catch-all `
 5. loads the owning module's translation catalog, picks the layout, wraps the component in `RoleGuard` when the page has `roles`, and renders it.
 
 No match → the app's own `src/app/` pages get a real document load; if nothing serves the path, the 404 page.
+
+Pages with `ssr: true` render on the server instead (see [Server-rendered pages](#server-rendered-pages)). A path that no module page, app page, `core.page_resolve` listener or `src/app/` route claims answers a real HTTP 404 from the server (since `@dashnex/core` 1.20.0).
 
 ## Registering pages
 
@@ -179,6 +182,68 @@ Client events emitted by `AuthPage` (register listeners in `client.ts`). Context
 
 Keep these listeners fast and in memory; they run on every navigation. `core.before_page_load`/`core.after_page_load` belong to core's bare `Page` component, which the app shell doesn't use.
 
+## Server-rendered pages
+
+Since `@dashnex/core` 1.20.0 (declare it in `peerDependencies`) and `@dashnex/types` 1.10.0. Set `ssr: true` on a page to send its HTML in the first response (public or SEO pages whose first render needs no viewer or browser API). Pages without it render in the browser as described above.
+
+**Module: the `./pages` entry.** A module whose pages render on the server exports them from a server-safe `./pages` entry in `package.json`; `dashnex build` imports it into the generated `src/dashnex/pages.ts` and registers it on the server router (modules in order, the app last):
+
+```json
+{ "exports": { "./pages": { "types": "./dist/pages/index.d.ts", "default": "./dist/pages/index.js" } } }
+```
+
+```ts
+// src/pages/index.ts
+import { getTranslations } from '@dashnex/core/client'
+import type { Page } from '@dashnex/types'
+import { ProductsPage } from './ProductsPage.js'
+
+const t = getTranslations('products')   // non-hook translator, safe on the server
+
+export const pages: Page[] = [
+  { path: '/shop', component: ProductsPage, get title() { return t('title') }, ssr: true },
+]
+```
+
+- The entry is evaluated on the server: no React hooks, no inline components (import them from their own files), no browser globals at module scope.
+- Read translations only in getters (`get title() { return t('title') }`); an eager `title: t('title')` freezes the first locale.
+- A module without a `./pages` entry is unchanged: its pages render in the browser only.
+
+**App: `src/client.ts`.** The app's own pages are read from `pages: [...]` in `src/client.ts`; the server loads that file on its first page lookup. It must not start with `'use client'` (the build warns and the pages stay browser-only) and must stay a plain config object with no top-level side effects. Do not keep page configs in `src/pages/`: vinext builds a Pages Router from that folder.
+
+**`resolvePage` and `core.page_resolve`.** `resolvePage(path)` from `@dashnex/core` (server) matches the path and emits `core.page_resolve`; it returns `PageResolution` = `{ render, path, page, params, module, props, metadata }`.
+
+| `render` | Meaning |
+|---|---|
+| `'server'` | Render on the server (`ssr: true`, or a listener claimed the path). Needs `page.component`. |
+| `'browser'` | Registered page without `ssr`, a deferral, or a failed lookup (errors are logged). |
+| `null` | No page owns the path: real 404. |
+
+`PageResolveContext` fields: `path`, `locale`, `headers`, `render`, `page`, `params`, `module`, `props`, `metadata`. A listener may:
+
+- claim an unknown path: set `render = 'server'`, `page`, `module`, `props` (e.g. a content page stored in the database);
+- enrich a registered page: set `props` (merged over `page.props`), `metadata`, `module`; `page` is a per-request copy;
+- withdraw the page: `render = null`; defer it: `render = 'browser'`.
+
+The event runs for every page request: return early for paths you do not own, answer from memory where possible, keep `props` JSON-safe. Translate with the server `getTranslations` from `@dashnex/core`.
+
+```ts
+import { getTranslations, type PageResolveContext } from '@dashnex/core'
+
+{ event: 'core.page_resolve', handler: async (ctx: PageResolveContext) => {
+  if (!ctx.path.startsWith('/p/')) return
+  const page = await loadPublishedPage(ctx.path)
+  if (!page) return
+  const t = await getTranslations('portal')
+  const { PortalPage } = await import('./components/PortalPage.js')
+  ctx.render = 'server'
+  ctx.module = 'portal'
+  ctx.page = { path: ctx.path, title: t('page.title'), component: PortalPage }
+  ctx.props = { page }
+  ctx.metadata = { title: page.title }
+} }
+```
+
 ## SEO metadata and sitemap
 
 Module page content is rendered on the client, so crawlers see only what the server puts in `<head>`. For public pages that need real titles, descriptions or Open Graph tags in the HTML:
@@ -208,7 +273,7 @@ export function onAdminSettingsGet(context: AdminSettingsGetContext) {
 
 ## App pages
 
-- An app adds pages the same way in its own `src/client.ts` (`pages: [...]`, `src/pages/index.tsx`), translated under namespace `app`.
+- An app adds pages the same way in its own `src/client.ts` (`pages: [...]`), translated under namespace `app`; the server reads the same list (see [Server-rendered pages](#server-rendered-pages)).
 - Files under `src/app/` are vinext app-router pages; they are not resolved by `AuthPage`, so wrap them in a layout component yourself (`import { ContainerLayout } from '@dashnex/system/client'`). Prefer module-style pages unless you need server rendering.
 
 ## Checklist
