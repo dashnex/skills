@@ -86,6 +86,8 @@ export const pages: AuthPage[] = [
 | `roles` | `string[]?` | Who may see it; others get `AccessDenied`. UI only — see [Access by role](#access-by-role). |
 | `layout` | `string \| Component \| null \| undefined` | See [Layouts](#layouts). Omitted = `AuthenticatedLayout` (sign-in required). |
 | `metadata` | `Metadata \| (props, parent) => Promise<Metadata>` | Server-rendered metadata; read only when the page is also registered on the server. See [SEO](#seo-metadata-and-sitemap). |
+| `ssr` | `boolean?` | Render the page on the server for every visitor. Only for pages whose first render needs no viewer and shows real content. Since `@dashnex/types` 1.10.0. |
+| `props` | `Record<string, unknown>?` | Serializable data spread into `component`. Filled by the `core.page_resolve` event (server) or by page listeners (browser). Since `@dashnex/types` 1.10.0. |
 
 ## Paths and matching
 
