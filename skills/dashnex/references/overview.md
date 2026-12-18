@@ -86,7 +86,7 @@ my-app/
 ├── postcss.config.mjs, tailwind.config.cjs   # Tailwind v4
 ├── prettier.config.mjs       # no semicolons, single quotes, 120 columns
 ├── migrations/               # the app's own migrations (.sql, or .ts with up/down)
-├── public/                   # static assets
+├── public/                   # static assets; public/_headers caches /_next/static/* (hashed build files) for a year
 ├── packages/<address>/       # modules you develop, linked with "link:packages/<address>"
 └── src/
     ├── app/

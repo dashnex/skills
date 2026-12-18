@@ -302,7 +302,7 @@ Module page content is rendered on the client, so crawlers see only what the ser
 
 ## Admin settings and account tabs
 
-`@dashnex/system` owns `/admin/settings` and `/account`. Contribute blocks from **client** listeners instead of new pages when the content is a setting or a profile section:
+`@dashnex/system` owns `/admin/settings` (admins only since `@dashnex/system` 1.20.0) and `/account` (any signed-in user). Contribute blocks from **client** listeners instead of new pages when the content is a setting or a profile section. Both events fire only on these pages, so register the listeners with `lazyListener` (see [events.md](events.md)):
 
 ```tsx
 // src/listeners/system.admin-settings-get.tsx
