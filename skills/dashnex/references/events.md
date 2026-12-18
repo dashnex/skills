@@ -258,6 +258,7 @@ Events that ask modules to contribute. Push into the context array or set the fi
 | `system.menu_get`, `core.menu_get` | client | Menu items | [menu.md](menu.md) |
 | `system.layouts_get`, `system.widgets_get`, `core.widgets_get`, `system.user_account_get`, `system.admin_settings_get`, `system.scripts_render`, `system.metadata_load` | client | Layouts, widgets, account tabs, settings blocks, scripts, metadata | [pages.md](pages.md), [ui.md](ui.md) |
 | `system.sitemap_get` | server | Sitemap entries for database-backed pages | [pages.md](pages.md) |
+| `system.initial_options_get` | server | Keys of public options your browser code reads on every page load: push into `context.keys` (`InitialOptionsGetContext` from `@dashnex/system`) and they arrive with the page instead of through `/api/options`. Emitted by the server `AuthPage` on each page render. Since `@dashnex/system` 1.21.0 | [bindings.md](bindings.md#options-sent-with-the-page) |
 | `core.route_resolve` | server | A route for an address unknown at build time | [routes.md](routes.md) |
 | `mcp.tools_get`, `mcp.resources_get`, `mcp.prompts_get` | server | MCP tools, resources, prompts | [mcp.md](mcp.md) |
 | `api.routes_get` | server | External API endpoints | [external-api.md](external-api.md) |

@@ -94,7 +94,7 @@ my-app/
     │   ├── page.tsx, [...path]/page.tsx   # AuthPage from @dashnex/system: resolves module pages
     │   ├── api/[...path]/route.ts         # handleRequest from @dashnex/core
     │   ├── uploads/[...path]/route.ts     # uploaded files
-    │   └── icon.ts, sitemap.ts, robots.ts, manifest.ts, error.tsx, not-found.tsx, …
+    │   └── icon.ts, apple-icon.ts, sitemap.ts, robots.ts, manifest.ts, error.tsx, not-found.tsx, …
     ├── client.ts             # the app's own client ModuleConfig (key "app")
     ├── server.ts             # the app's own server ModuleConfig (key "app")
     ├── locales/              # the app's translations; its `locales` keys are the app's languages

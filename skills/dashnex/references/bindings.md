@@ -214,6 +214,25 @@ export function CrmSettingsForm() {
 
 `put()` and `del()` require the admin role. Never write a secret through `useOptions().put()` — it creates a public option. Save secrets through your own admin route that calls `setOption(key, value, { serverOnly: true })`.
 
+### Options sent with the page
+
+Since `@dashnex/system` 1.21.0, the server `AuthPage` reads a few public options while it renders the page and sends them with it, so `useOptions()` has them at once and makes no `/api/options` request for them. `appName` and `appLogo` are always sent. When your browser code reads an option on **every** page load, add its key from a **server** listener:
+
+```ts
+// src/server.ts
+import type { InitialOptionsGetContext } from '@dashnex/system'
+
+listeners: [
+  { event: 'system.initial_options_get', handler: (context: InitialOptionsGetContext) => void context.keys.push('crmBannerText') },
+],
+```
+
+- Only public options are sent: `serverOnly` and `adminOnly` keys are left out and still load through the API for those allowed to read them.
+- A key with no option arrives as `''` ("not set"), so `useOptions()` does not request it either.
+- Code that reads options without `useOptions()` finds them in `globalThis.DASHNEX_INITIAL_OPTIONS` (`Record<string, string>`; `@dashnex/auth` ≥ 1.16.0 reads it). Only the first page load sets it; values saved later are in the `useOptions()` cache.
+- Keep the list short: every key is read on every page. Options used only on some pages (settings forms, admin screens) stay on `useOptions()`.
+- Declare `"@dashnex/system": "^1.21.0"` in `peerDependencies`. On older versions the listener never runs and `useOptions()` simply fetches the key.
+
 ### Key naming
 
 Option keys are global across all modules. Prefix with your module address in camelCase (`crmSyncMode`, `emailsTransactionalSender`). Never reuse platform keys (`appName`, `appLogo`, …) for your own data; read them if you need branding.
