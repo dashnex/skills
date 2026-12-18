@@ -145,7 +145,7 @@ export default function DealViewPage({ params }: { params: Promise<{ id: string 
 
 - Public pages (forms, landing pages, embeds) must set a layout other than the default, or visitors are sent to sign in.
 - `ContainerLayout`: centered container with padding, no auth. `FullWidthLayout`: bare full-width wrapper, no auth.
-- Add a named layout with a client `system.layouts_get` listener: `context.layouts.push({ name: 'Acme Kiosk', component: KioskLayout })`. A string that matches no registered layout renders without one.
+- Add a named layout with a client `system.layouts_get` listener: `context.layouts.push({ name: 'Acme Kiosk', component: KioskLayout })`. A string that matches no registered layout renders without one. For a page with `ssr: true` the layout must also be registered by a **server** `system.layouts_get` listener, otherwise the page renders in the browser.
 
 ## Access by role
 
@@ -243,6 +243,17 @@ import { getTranslations, type PageResolveContext } from '@dashnex/core'
   ctx.metadata = { title: page.title }
 } }
 ```
+
+**The server `AuthPage` (since `@dashnex/system` 1.19.0, application template 1.1.3).** The app's root `src/app/page.tsx` and catch-all `src/app/[...path]/page.tsx` re-export the server component and metadata from `@dashnex/system`; declare `@dashnex/system` `^1.19.0` and follow the template's MIGRATE.md steps from 1.1.2 to 1.1.3:
+
+```tsx
+// src/app/page.tsx and src/app/[...path]/page.tsx
+export { AuthPage as default, generateMetadata } from '@dashnex/system'
+```
+
+It calls `resolvePage(path)` and renders by `render`: `null` → `notFound()` (HTTP 404); `'browser'` → the client `AuthPage` as before; `'server'` → the client `AuthPage` seeded with the resolved page (`initialPage`), so the HTML contains the page and its layout and the browser hydrates it. `page.props` are spread into the component. Any failure falls back to the browser-rendered `AuthPage`.
+
+The system `core.page_resolve` listener (priority `-1000`, runs last) turns `'server'` into `'browser'` when the page has `roles`, has no `layout` (the default `Authenticated Layout`) or a layout with `requiresUser: true`, or names a layout not registered on the server. `layout: null` and a component layout stay server-rendered. A named layout must be registered by a `system.layouts_get` listener in the module's **server** entry (`server.ts`) as well as the client one. `LayoutConfig` is `{ name, component, requiresUser? }`. `@dashnex/system/pages` exports the system pages (`pages: AuthPage[]`) without loading `client.ts`.
 
 ## SEO metadata and sitemap
 
