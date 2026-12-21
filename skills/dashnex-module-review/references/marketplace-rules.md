@@ -83,6 +83,7 @@ too old. So the peer minimums must cover every platform API the module uses, e.g
 | `setOption(…, { serverOnly: true })` | `"@dashnex/system": ">=1.16.0"` |
 | `contacts.optin_submitted`, `source` on `contacts.contact_created` | `"@dashnex/contacts": ">=1.9.0"` |
 | `contacts.contact_delete_check`, `contacts.contact_merge_check`, `contacts.contact_merged`, `mode` on `contacts.contact_deleted`, `erasedLookup` | `"@dashnex/contacts": ">=1.11.0"` |
+| `user` on `contacts.contact_deleted`, `ContactAccount` | `"@dashnex/contacts": ">=1.13.0"` |
 
 A missing or too-low peer minimum is the finding (area `security`, dependencies item); rate it by what
 happens on the oldest version the range allows ([report-format.md](report-format.md#severity)). Never

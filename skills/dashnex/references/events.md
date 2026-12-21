@@ -160,7 +160,7 @@ Server events that announce what happened. Context types are exported by the emi
 | `contacts.contact_created` | `ContactCreatedContext` | `{ contact, source?, formId? }`; `source`: `'optin' \| 'import' \| 'manual' \| 'api' \| 'mcp' \| 'registration'` or a module's own value | `@dashnex/contacts` 1.0; `source`/`formId` 1.9.0 |
 | `contacts.contact_updated` | `ContactContext` | `{ contact }` | `@dashnex/contacts` 1.0 |
 | `contacts.contact_delete_check` | `ContactDeleteCheckContext` | `{ mode: 'erase' \| 'delete', contact, blocker: { module, message } \| null }`. Asked before a contact is erased or deleted; set `blocker` to refuse. See [Erased, deleted and merged contacts](#erased-deleted-and-merged-contacts) | `@dashnex/contacts` 1.11.0 |
-| `contacts.contact_deleted` | `ContactDeletedContext` | `{ contact, mode: 'erase' \| 'delete' }`; `contact` is the full row. Sent **before** contacts changes its own row: remove or scrub your data, throw if you can't. No longer sent for a merge | `@dashnex/contacts` 1.0; `mode`, full row, merge change 1.11.0 |
+| `contacts.contact_deleted` | `ContactDeletedContext` | `{ contact, mode: 'erase' \| 'delete', user: ContactAccount \| null }`; `contact` is the full row, `user` the linked login account as it was, without secrets. Sent **before** contacts changes its own row: remove or scrub your data, throw if you can't. No longer sent for a merge | `@dashnex/contacts` 1.0; `mode`, full row, merge change 1.11.0; `user` 1.13.0 |
 | `contacts.contact_merge_check` | `ContactMergeCheckContext` | `{ source, target, blocker }`. Asked before a merge removes `source`; set `blocker` to refuse | `@dashnex/contacts` 1.11.0 |
 | `contacts.contact_merged` | `ContactMergedContext` | `{ source, target }`, sent while both rows exist: move your rows from `source.id` to `target.id`, throw if you can't | `@dashnex/contacts` 1.11.0 |
 | `contacts.tag_created` / `tag_updated` / `tag_deleted` | `TagContext` | `{ tag }` (`tag_deleted`: may hold only `id`) | `@dashnex/contacts` 1.0 |
@@ -210,6 +210,7 @@ Since `@dashnex/contacts` 1.11.0 a contact is removed in one of two ways. **Eras
 
 1. **`contacts.contact_delete_check`** `{ mode, contact, blocker }`: refuse when you must keep the contact (for example an active subscription). Set `context.blocker = { module: '<your package name>', message }` with a translated message the admin will see. The first refusal stops the event; a check that throws counts as a refusal.
 2. **`contacts.contact_deleted`** `{ contact, mode }`: `mode: 'erase'` → remove the personal data you keep about the person, keeping only what the law requires (such as invoices); `mode: 'delete'` → delete your rows. `contact` is the full row, email and phone included, so older rows stored by address can still be found.
+   - **`user`** (since `@dashnex/contacts` 1.13.0) is the linked login account, the `users` row `contact.user` points to, as it was when the event started: type `ContactAccount`, the auth `User` without `password`, `salt`, `code`, `codeExpiresAt` and `otp`. It is `null` when the contact has no account or it is already gone. `contact.user` stays the plain id. Read the account from `ctx.user`, not from `users`: `@dashnex/auth` deletes (`delete`) or blanks (`erase`) that row in its own listener, which may run before yours.
    - Contacts emits it with `{ throwOnError: true }` ([How emit behaves](#how-emit-behaves)). **If you can't finish, throw**: the event stops, contacts leaves its own row as it was, and the admin sees your module's name and the error. Never swallow the error.
    - Listeners before yours may already have run, and a retry sends the event again to every module (for an erase, with the already-erased row). Make your change in **one D1 batch** and make the listener **idempotent**.
 3. **Merge** has the same pair: `contacts.contact_merge_check` (refuse) and `contacts.contact_merged` `{ source, target }` (move your rows from `source.id` to `target.id`; throw if you can't). The source row is deleted only after every listener succeeded. Merge no longer sends `contacts.contact_deleted`.
@@ -243,6 +244,7 @@ listeners: [
   { event: 'contacts.contact_deleted', handler: async (ctx: ContactDeletedContext) => {
     if (ctx.mode === 'erase') await scrubDealNotes(ctx.contact.id) // one db.batch, idempotent
     else await deleteDeals(ctx.contact.id)
+    if (ctx.user) await forgetAccount(ctx.user.id) // ctx.user: the login account as it was (contacts ≥ 1.13.0)
   } },
   { event: 'contacts.contact_merged', handler: async (ctx: ContactMergedContext) => {
     await moveDeals(ctx.source.id, ctx.target.id)
@@ -250,7 +252,7 @@ listeners: [
 ]
 ```
 
-Declare `"@dashnex/contacts": ">=1.11.0"` in `peerDependencies` (optional peer when the app may not have contacts). To check whether an email or phone belonged to an erased contact without storing it, call `erasedLookup({ email?, phone? })` or `isErasedEmail(email)` on `getContacts()`. `@dashnex/auth` ≥ 1.13.0 already refuses to remove owners and admins and locks out the erased person's account ([auth.md](auth.md#erased-and-deleted-contacts)).
+Declare `"@dashnex/contacts": ">=1.11.0"` in `peerDependencies` (`">=1.13.0"` when you read `ctx.user`; optional peer when the app may not have contacts). To check whether an email or phone belonged to an erased contact without storing it, call `erasedLookup({ email?, phone? })` or `isErasedEmail(email)` on `getContacts()`. `@dashnex/auth` ≥ 1.13.0 already refuses to remove owners and admins and locks out the erased person's account ([auth.md](auth.md#erased-and-deleted-contacts)).
 
 ## Collector events
 
