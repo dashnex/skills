@@ -32,6 +32,7 @@ before writing code; don't guess framework APIs.
 | Add a page (admin, member, public) | [pages.md](references/pages.md) |
 | Add a menu item | [menu.md](references/menu.md) |
 | Build UI: components, forms, toasts, data fetching | [ui.md](references/ui.md) |
+| Make a module's browser code load on demand (lazy pages, listeners, components); slow apps | [lazy-modules.md](references/lazy-modules.md) |
 | Translate UI text, locale catalogs | [localization.md](references/localization.md) |
 | Tables, models, migrations | [database.md](references/database.md) |
 | Emit or listen to events; react to contacts, inbox, chat events | [events.md](references/events.md) |
@@ -58,6 +59,8 @@ Building, publishing or reviewing a **marketplace module**? Also use the `dashne
 
 ## Rules that apply everywhere
 
+- **Load browser code on demand:** pages through `lazyComponent`, listeners of page-specific events
+  through `lazyListener`, never a server entry in client code — see [lazy-modules.md](references/lazy-modules.md).
 - **Layers:** route handlers parse and validate input, call a service, and shape the response; business
   logic lives in services; MCP tools and External API handlers call the same services.
 - **Validate every input with `zod`.** Use the platform's libraries — `react`, `drizzle-orm`, `zod`,

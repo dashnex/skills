@@ -45,6 +45,7 @@ Details, commands and every error the CLI can return: [lifecycle.md](references/
 - [ ] Pages and API routes are under your namespace; names of events, MCP tools and automation steps start with it.
 - [ ] No secret stored in plaintext; public entry points are rate limited.
 - [ ] English catalog has every UI string.
+- [ ] Pages and page-specific listeners load on demand ([lazy-modules.md](../dashnex/references/lazy-modules.md)).
 - [ ] README is complete ([readme.md](references/readme.md)) and matches the code.
 - [ ] `pnpm build` and tests pass; the module works in a fresh app.
 - [ ] The `dashnex-module-review` self-review has no open "Fix:" findings.

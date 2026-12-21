@@ -86,6 +86,7 @@ export async function onContactCreated(context: ContactCreatedContext, event: st
   - **Lazy** (fire only on some pages): `system.admin_settings_get`, `system.user_account_get`, `contacts.contact_get`, `contacts.contact_merge_get`, `editor.plugins_get`, `editor.nodes_get`, `editor.insert_items_get`, `automations.triggers_get`, `automations.conditions_get`, `automations.actions_get`, `auth.settings_get`.
   - **Eager** (fire on every page, or before the first paint): `system.menu_get`, `system.layouts_get`, `system.scripts_render`, `system.overlays_get`, `core.before_page_load`, `core.after_page_load`, `auth.locale_changed`. Keep the listener eager and make the component it injects lazy instead.
   - **Eager listener, lazy component** for `system.widgets_get` and `system.html_content_hydrate`: the listener only decides which component to show, so push a `lazyComponent(() => import('../components/RecentDeals.js').then((m) => m.RecentDeals))`.
+  - Making a whole module lazy: [lazy-modules.md](lazy-modules.md).
 
   ```ts
   // src/client.ts

@@ -128,6 +128,7 @@ export const pages: AuthPage[] = [
 - Server-rendered pages (`ssr: true` or claimed in `core.page_resolve`) may be lazy: `resolvePage` loads the code before rendering and returns the real component; if loading fails it logs the error and returns `render: 'browser'`.
 - Helpers: `isLazyComponent(c)`, `loadComponent(c)` (awaits the real component; returns a plain component as is), `loadedComponent(c)` (the real component if already loaded, else `undefined`).
 - Keep the page list file itself small: import only `lazyComponent`, translators and types there.
+- Making a whole module lazy (pages, listeners, injected and exported components): [lazy-modules.md](lazy-modules.md).
 
 ## Paths and matching
 
