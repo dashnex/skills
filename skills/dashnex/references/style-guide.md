@@ -391,6 +391,7 @@ Where code belongs. Before writing new code, decide whether it belongs in the cu
 ## Use Framework Features
 
 - Use what the framework provides instead of reimplementing it: the handler's `params` argument (not URL parsing for path params), `context.user` / `getUser()`, `HttpError`, the response listener, `roles` and guards, `waitUntil`, `consumeRateLimit` and form tokens, `getOption`/`setOption` for settings, `@dashnex/ui` components.
+- Format dates and times for display with `formatDate` / `formatTime` / `formatDateTime` from `@dashnex/core/client` (or `@dashnex/core` on the server), not `toLocale*String`, `Intl.DateTimeFormat` or `useFormatter().dateTime`: they use the IANA time zone rules bundled in core, so times stay correct in browsers with outdated rules. Since `@dashnex/core` 1.22.0 — see [localization.md](localization.md#dates-and-time-zones).
 
 ## Frontend Data Fetching
 

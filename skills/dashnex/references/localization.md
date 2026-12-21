@@ -12,6 +12,7 @@ emails, cron), format dates or numbers, or change which languages an app offers.
 - [Menu labels and page titles](#menu-labels-and-page-titles)
 - [Switching language](#switching-language)
 - [Dates, numbers and currency](#dates-numbers-and-currency)
+- [Dates and time zones](#dates-and-time-zones)
 - [Server code outside a page](#server-code-outside-a-page)
 - [Which language for texts with no visitor](#which-language-for-texts-with-no-visitor)
 - [Fallback chain and regional variants](#fallback-chain-and-regional-variants)
@@ -86,7 +87,8 @@ Messages use ICU MessageFormat: `{name}`, `{count, plural, one {# deal} other {#
 | Client component | `useTranslations` (`@dashnex/core/client`) | `const t = useTranslations('@acme/crm'); t('deals.greeting', { name })` |
 | Client code outside React (menu listeners, page config, client services) | `getTranslations` (`@dashnex/core/client`) | `const t = await getTranslations('@acme/crm'); t('nav.deals')` |
 | Server component, API route, server listener, `scheduled()`, queue handler | `getTranslations` (`@dashnex/core`) | `const t = await getTranslations('@acme/crm')` |
-| Dates, numbers, currency | `useFormatter` (client) / `getFormatter` (server components) | `format.dateTime(date, { dateStyle: 'long' })` |
+| Dates and times | `formatDate` / `formatTime` / `formatDateTime` (`@dashnex/core/client` or `@dashnex/core`, since 1.22.0) | `formatDate(deal.closedAt, locale, { dateStyle: 'long' })` |
+| Numbers, currency, relative time | `useFormatter` (client) / `getFormatter` (server components) | `format.number(price, { style: 'currency', currency })` |
 | Current locale | `useLocale` (client) / `getLocale` (server components only) / `t.locale` (anywhere) | `const locale = useLocale()` |
 | Default language | `getDefaultLocale()` (`@dashnex/core` or `/client`, since 1.16.0) | see below |
 
@@ -149,10 +151,39 @@ On the server, `@dashnex/auth` emits `auth.locale_changed` with `{ user, locale,
 
 Never hardcode `'en-US'` or call `toLocaleString()` without a locale.
 
-- React: `useFormatter()` (`format.dateTime`, `format.number`, `format.relativeTime`), or `const locale = useLocale()` passed to `Intl.*` / `toLocale*String(locale, …)`.
+- Dates and times: `formatDate` / `formatTime` / `formatDateTime` with the active locale (see [Dates and time zones](#dates-and-time-zones)) — not `toLocale*String`, `Intl.DateTimeFormat` or `format.dateTime`.
+- Numbers, currency, relative time in React: `useFormatter()` (`format.number`, `format.relativeTime`), or `const locale = useLocale()` passed to `Intl.NumberFormat` / `toLocaleString(locale, …)` on numbers.
 - Shared helpers take a required `locale: string` parameter instead of defaulting to English.
 - API routes, listeners, cron, queues: use `t.locale` from `getTranslations` (or `localeFromRequest(request)` from `@dashnex/core`) with `Intl.*`. Don't call `getLocale()` there — it only works while a server component renders.
 - Store dates in UTC; format for display only.
+
+## Dates and time zones
+
+Since `@dashnex/core` 1.22.0 (declare `"@dashnex/core": "^1.22.0"` in `peerDependencies`). Show dates and times with `formatDate`, `formatTime` and `formatDateTime` from `@dashnex/core/client` (browser) or `@dashnex/core` (server) instead of `toLocaleDateString` / `toLocaleTimeString` / `toLocaleString`, `Intl.DateTimeFormat` or `useFormatter().dateTime`.
+
+**Why:** native formatting takes the UTC offset from the browser's own copy of the IANA time zone rules. Browsers that update rarely (e.g. Samsung Internet) keep outdated rules for months, so after a rule change — Manitoba's permanent UTC−5 from November 2026, for example — they show times an hour off. These helpers take the offset from IANA rules bundled in core (tzdata 2026f, years 2015–2037) and let `Intl` only render the text, so every module shows the same, correct time.
+
+```ts
+import { formatDate, formatDateTime, formatTime } from '@dashnex/core/client'
+
+// Same arguments and output as date.toLocaleDateString / toLocaleTimeString / toLocaleString
+formatDate(date: DateInput, locale?: Intl.LocalesArgument, options?: Intl.DateTimeFormatOptions): string
+formatTime(date: DateInput, locale?: Intl.LocalesArgument, options?: Intl.DateTimeFormatOptions): string
+formatDateTime(date: DateInput, locale?: Intl.LocalesArgument, options?: Intl.DateTimeFormatOptions): string
+// DateInput = Date | number (timestamp) | string (ISO)
+
+const locale = useLocale()
+formatTime(message.receivedAt, locale, { hour: 'numeric', minute: '2-digit' }) // "9:59 PM"
+formatDate(message.receivedAt, locale, { month: 'short', day: 'numeric' })   // "Dec 19"
+formatDateTime(event.startsAt, locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Winnipeg' })
+```
+
+- The time zone is `options.timeZone`, else the user's (`getTimeZone()` — the browser's or runtime's IANA zone, `'UTC'` if unreadable). On the server that is the runtime's zone (usually UTC), so pass the recipient's `timeZone` explicitly in emails and notices.
+- Legacy zone names (`Asia/Calcutta`, `US/Central`) and any letter case work.
+- **Fallback:** for an unknown zone or a date outside 2015–2037 they format natively, exactly like `toLocale*String`.
+- With `timeZoneName`, the localized zone name is kept when the browser's rules agree with the bundled ones; otherwise it shows the offset (`GMT-5`, or `GMT-05:00` for long styles).
+- `getTimeZoneOffset(date, timeZone?)` returns the zone's UTC offset in minutes east of UTC (`-300` for UTC−5) from the bundled rules, or `undefined` for an unknown zone or a date outside the bundled years. Use it for offset arithmetic (start of the user's day, "today" buckets) instead of `date.getTimezoneOffset()`.
+- `TZDATA_VERSION` is the bundled IANA release (e.g. `'2026f'`). New IANA rules reach users with a `@dashnex/core` release.
 
 ## Server code outside a page
 
@@ -270,6 +301,6 @@ dashnex i18n scan --module @acme/crm --max 50        # one module ('app' for the
 - [ ] `locales` registered identically in `src/client.ts` and `src/server.ts`
 - [ ] Menu labels under `nav.*`/`menu.*`, page titles under `meta.*`, exposed as getters
 - [ ] Emails and notices use the recipient's language (`resolveUserLocale`), not the sender's
-- [ ] Dates, numbers and currency use the active or recipient locale
+- [ ] Dates, numbers and currency use the active or recipient locale; dates and times go through `formatDate` / `formatTime` / `formatDateTime` (`@dashnex/core` ≥ 1.22.0)
 - [ ] `peerDependencies` cover the i18n features used (`@dashnex/core` ≥ 1.15.0 for server `getTranslations`, ≥ 1.17.0 for `auth.locale_changed`; `@dashnex/auth` ≥ 1.12.0 for `resolveUserLocale`)
 - [ ] `dashnex i18n check --all` passes
