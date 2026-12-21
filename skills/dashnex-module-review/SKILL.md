@@ -23,7 +23,10 @@ so authors can fix problems before submitting and reviewers get consistent resul
    available — look hardest at changed code, but report pre-existing issues too, marked "pre-existing").
 2. **Understand the module.** List its pages, routes, MCP tools, listeners, schedules, queues, tables,
    settings and outside services. This list drives every check below.
-3. **Security** — [security.md](references/security.md): egress table, ingress table, findings.
+3. **Security** — [security.md](references/security.md): contact data, egress table, ingress table,
+   findings. A module that keeps personal data about contacts must clean it up on
+   `contacts.contact_deleted` (erase and delete) and move it on `contacts.contact_merged`
+   ([section 10](references/security.md#10-contact-erasure-and-deletion)).
 4. **Style guide** — [style-checklist.md](references/style-checklist.md) walking
    [style-guide.md](../dashnex/references/style-guide.md) section by section.
 5. **Marketplace rules** — [marketplace-rules.md](references/marketplace-rules.md).

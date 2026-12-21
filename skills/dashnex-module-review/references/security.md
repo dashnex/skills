@@ -16,6 +16,7 @@ or to harden your own module before submitting.
 - [7. Supply chain](#7-supply-chain)
 - [8. Client side](#8-client-side)
 - [9. Privacy and tracking](#9-privacy-and-tracking)
+- [10. Contact erasure and deletion](#10-contact-erasure-and-deletion)
 - [Output](#output)
 
 ## Threat model and ground rules
@@ -196,13 +197,64 @@ in the code yourself — minified names hide it.
 
 **Fix** for the first two rows: remove the collection; the module must work the same everywhere.
 
+## 10. Contact erasure and deletion
+
+**Marketplace rule: when an owner erases or deletes a contact, every module removes that person's personal
+data.** A module that keeps anything tied to a contact must handle the `@dashnex/contacts` removal events.
+
+Personal data tied to a contact: rows keyed by `contactId`, `userId` or the contact's email or phone; names,
+emails, phone numbers, addresses, IPs, user agents, notes, messages and chat transcripts, uploaded files
+and form answers about the person; copies in KV, R2, search or vector indexes, caches and outside services
+the module syncs to.
+
+Check the listeners in `src/server.ts` (`ModuleConfig.listeners`):
+
+| Event | The module must |
+|---|---|
+| `contacts.contact_deleted` with `mode: 'erase'` | Remove or anonymise the personal data and keep only what the law requires (invoices, accounting records); the contact row stays with status `erased` |
+| `contacts.contact_deleted` with `mode: 'delete'` | Delete its rows for the contact (or anonymise ones it must keep) |
+| `contacts.contact_merged` | Move its rows from `source.id` to `target.id`, while both rows still exist |
+| `contacts.contact_delete_check` / `contacts.contact_merge_check` | Only when it must keep the contact (an active subscription, records it is obliged to keep): set a translated `blocker`. Set one too when it can't check (fail closed) |
+
+Every handler must:
+
+- find rows by `contact.id`, using the email or phone only for older rows that have no id; never store the
+  `contact` from the event again;
+- clean up everywhere the data lives: its tables, KV/R2/vector copies, files, and outside services (call
+  their delete API, or document in the README why it can't);
+- **throw when it can't finish**, never swallow errors: contacts then leaves the contact untouched and
+  shows the admin the error (`@dashnex/core` ≥ 1.19.0);
+- make its change in one D1 batch and be idempotent: listeners before it may have run, and a retry sends
+  the event again;
+- ignore events without `mode` (older `@dashnex/contacts`, or a merge);
+- not use `ON DELETE CASCADE` to `contacts` as the cleanup: an erase keeps the row, so nothing cascades.
+
+Declare `@dashnex/contacts` `>=1.11.0` as an (optional, when the app may not have it) peer. The context
+types are exported by `@dashnex/contacts`; a module that would rather not depend on it declares the fields it
+reads, as first-party modules do. Reference implementations: `@dashnex/tracking` (anonymise on erase,
+delete on delete, move on merge) and `@dashnex/instrachat` (also refuses with a blocker).
+
+| Finding | Severity |
+|---|---|
+| Keeps personal data tied to a contact and has no `contacts.contact_deleted` listener, or ignores `mode: 'erase'` | **high** |
+| Handler leaves copies behind (KV, R2, index, outside service), swallows errors, or stores the event's `contact` | **high** |
+| No `contacts.contact_merged` handling, so the merged contact's rows are orphaned | **medium** |
+| Erase or delete it must refuse (active subscription, legally kept records) isn't refused | **medium** |
+| `@dashnex/contacts` peer missing or below 1.11.0 while using `mode` or the check events | per [marketplace-rules.md](marketplace-rules.md) |
+| README doesn't say what the module removes or keeps when a contact is erased | part of the README `docs` finding |
+
+A module that keeps nothing about contacts needs no listener; say "keeps no contact data" in the report.
+**Fix:** add the listeners above, following [events.md](../../dashnex/references/events.md#erased-deleted-and-merged-contacts).
+
 ## Output
 
 Return three sections:
 
-1. **Egress table** — `host | file:line | trigger | data sent`; mark any IP, host, environment or
+1. **Contact data** — what the module keeps per contact and where, and which removal events it handles
+   (or "keeps no contact data").
+2. **Egress table** — `host | file:line | trigger | data sent`; mark any IP, host, environment or
    fingerprint data.
-2. **Ingress table** — `entry point | auth / role | validation | rate limit | what could break`.
-3. **Findings** — one per line: `SEVERITY | security | file:line | title | detail | suggested fix`.
+3. **Ingress table** — `entry point | auth / role | validation | rate limit | what could break`.
+4. **Findings** — one per line: `SEVERITY | security | file:line | title | detail | suggested fix`.
 
 Table layouts and the report template: [report-format.md](report-format.md).

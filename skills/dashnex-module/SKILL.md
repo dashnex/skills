@@ -44,6 +44,7 @@ Details, commands and every error the CLI can return: [lifecycle.md](references/
 - [ ] `dashnex.minAppVersion` is valid semver.
 - [ ] Pages and API routes are under your namespace; names of events, MCP tools and automation steps start with it.
 - [ ] No secret stored in plaintext; public entry points are rate limited.
+- [ ] Personal data you keep about a contact is removed on `contacts.contact_deleted` (`erase` and `delete`) and moved on `contacts.contact_merged` ([events.md](../dashnex/references/events.md#erased-deleted-and-merged-contacts)); the README says what is removed and kept.
 - [ ] English catalog has every UI string.
 - [ ] Pages and page-specific listeners load on demand ([lazy-modules.md](../dashnex/references/lazy-modules.md)).
 - [ ] README is complete ([readme.md](references/readme.md)) and matches the code.
