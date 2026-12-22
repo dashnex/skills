@@ -34,6 +34,8 @@ Whatever the provider does (`SECOND_FACTOR_RULES` from `@dashnex/auth`):
 
 A new code cancels the previous one (auth calls the provider's `cancel`). Expired challenges are deleted by auth's hourly schedule. Do not re-implement any of these limits in the provider; keep only the delivery service's own limits.
 
+Since `@dashnex/auth` 1.16.1 the hourly limit and the resend cooldown also hold when requests arrive at the same moment. A code counts before `send` is called, and is given back when `send` throws: throw a `SecondFactorError` whenever nothing was delivered, so the user can try again at once, and never return normally after a failed delivery.
+
 ## Write a provider
 
 Register on `auth.second_factor_providers_get` (constant `SECOND_FACTOR_PROVIDERS_GET_EVENT`) by pushing your provider into `context.providers`.
