@@ -38,6 +38,7 @@ before writing code; don't guess framework APIs.
 | Emit or listen to events; react to contacts, inbox, chat events | [events.md](references/events.md) |
 | Current user, roles, access checks | [auth.md](references/auth.md) |
 | Rate limits, form tokens, Turnstile on public entry points | [abuse-protection.md](references/abuse-protection.md) |
+| Store secrets, call outside services, accept URLs or webhooks, render HTML, keep personal data | [security.md](references/security.md) |
 | Two-factor providers | [two-factor.md](references/two-factor.md) |
 | Expose tools to AI agents (MCP) | [mcp.md](references/mcp.md) |
 | Expose a public REST API with API keys | [external-api.md](references/external-api.md) |
@@ -61,8 +62,8 @@ Building, publishing or reviewing a **marketplace module**? Also use the `dashne
 
 - **Load browser code on demand:** pages through `lazyComponent`, listeners of page-specific events
   through `lazyListener`, never a server entry in client code — see [lazy-modules.md](references/lazy-modules.md).
-- **Layers:** route handlers parse and validate input, call a service, and shape the response; business
-  logic lives in services; MCP tools and External API handlers call the same services.
+- **Layers:** route handlers read the input, call a service and return its value; validation (`zod`),
+  business logic and database access live in services; MCP tools and External API handlers call the same services.
 - **Validate every input with `zod`.** Use the platform's libraries — `react`, `drizzle-orm`, `zod`,
   `@dashnex/ui`, `next-intl`, `@paralleldrive/cuid2` — as `peerDependencies`, never a second copy.
 - **Stay in your namespace:** a module's pages live under `/admin/<namespace>/…`, its API under
@@ -71,7 +72,8 @@ Building, publishing or reviewing a **marketplace module**? Also use the `dashne
   the service it exports; never emit its events to command it.
 - **Public entry points** (anonymous pages, forms, widgets, webhooks) that cost money or send messages
   need a rate limit; slow outside calls run after the response with `waitUntil`.
-- **Secrets** (API keys, tokens) are never stored in plaintext, logged, or returned to the browser.
+- **Secrets** (API keys, tokens) are never stored in plaintext, logged, or returned to the browser — see
+  [security.md](references/security.md).
 - **Migrations** only move forward: never rename tables or drop ones older code may still use (foreign
   keys are enforced on D1, so a drop cascades) — see [database.md](references/database.md).
 - **Platform versions:** when you use an API added in a platform module version, raise that module's

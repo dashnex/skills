@@ -30,7 +30,7 @@ In the module's `dashnex.json`:
 ```json
 {
   "bindings": {
-    "CRM_SYNC_QUEUE": { "type": "QUEUE", "description": "Contact sync jobs" }
+    "ACME_CRM_SYNC_QUEUE": { "type": "QUEUE", "description": "Contact sync jobs" }
   }
 }
 ```
@@ -51,14 +51,14 @@ export interface SyncJob {
 
 export async function enqueueSync(jobs: SyncJob[]): Promise<void> {
   if (jobs.length === 0) return
-  const queue = (await getBinding('CRM_SYNC_QUEUE')) as Queue<SyncJob>
+  const queue = (await getBinding('ACME_CRM_SYNC_QUEUE')) as Queue<SyncJob>
   for (let i = 0; i < jobs.length; i += 100) {
     await queue.sendBatch(jobs.slice(i, i + 100).map((body) => ({ body })))
   }
 }
 
 export async function enqueueOne(job: SyncJob): Promise<void> {
-  const queue = (await getBinding('CRM_SYNC_QUEUE')) as Queue<SyncJob>
+  const queue = (await getBinding('ACME_CRM_SYNC_QUEUE')) as Queue<SyncJob>
   await queue.send(job)
 }
 ```
@@ -117,7 +117,7 @@ Rules:
 
 ## Build setup for the worker entry
 
-The module template ships only `server` and `client` entries. A module with a queue consumer, a schedule or a Durable Object must also build and export `./worker`:
+The module template ships only `server`, `client` and `pages/index` entries. A module with a queue consumer, a schedule or a Durable Object must also build and export `./worker`:
 
 `vite.config.ts` — add the entry:
 
@@ -127,6 +127,7 @@ build: {
     entry: {
       server: resolve(import.meta.dirname, 'src/server.ts'),
       client: resolve(import.meta.dirname, 'src/client.ts'),
+      'pages/index': resolve(import.meta.dirname, 'src/pages/index.tsx'),
       worker: resolve(import.meta.dirname, 'src/worker.ts'),
     },
     formats: ['es'],

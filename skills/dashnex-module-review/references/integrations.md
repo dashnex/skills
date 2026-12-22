@@ -58,12 +58,12 @@ not separate ones). Their auth, validation and data exposure belong to the secur
 
 Conventions to put in the proposal:
 
-- **External API:** each endpoint as `METHOD /<namespace>/<resource>` (served at
-  `/api/v1/<namespace>/…`), with roles `<namespace>:read` / `<namespace>:write` declared in
+- **External API:** each endpoint as `METHOD /<namespace>/<address>/<resource>` (served at
+  `/api/v1/<namespace>/…`; released paths stay), with roles `<namespace>_<address>:read` / `<namespace>_<address>:write` (`acme_bookings:read`) declared in
   `dashnex.json` `roles` (`write` inherits `read`), Zod `requestBody` / `responses` plus `summary` and
   `tag` so it shows in the OpenAPI docs. Handlers stay thin: parse, call the module's service, return
   (Style Guide § External API endpoints).
-- **MCP:** each tool as `<namespace>_<action>` (e.g. `acme_bookings_list`, `acme_booking_cancel`) with a
+- **MCP:** each tool as `<namespace>_<address>_<action>` (e.g. `acme_bookings_list`, `acme_bookings_cancel`; released names stay) with a
   one-line description and its main inputs; registered only for users with the right role
   (`hasRole(context.user, 'admin')` for owner tools; `user` tools only for the signed-in person's own
   data); handlers call services and return
@@ -151,7 +151,7 @@ const fireBookingCreated = async (contact: { id: string }, booking: Booking): Pr
 Example:
 
 ```
-low | integration | src/server.ts | Offer bookings through External API and MCP | Owners manage bookings only in Admin → Bookings; other systems and AI agents can't list or cancel them. | Consider: External API GET /acme/bookings, GET /acme/bookings/:id, POST /acme/bookings/:id/cancel (roles acme:read / acme:write in dashnex.json, Zod requestBody/responses, summary, tag); MCP tools acme_bookings_list (status, from, to), acme_booking_cancel (bookingId, reason) for admins; handlers call BookingService; @dashnex/api and @dashnex/mcp as optional peers.
+low | integration | src/server.ts | Offer bookings through External API and MCP | Owners manage bookings only in Admin → Bookings; other systems and AI agents can't list or cancel them. | Consider: External API GET /acme/bookings, GET /acme/bookings/:id, POST /acme/bookings/:id/cancel (roles acme_bookings:read / acme_bookings:write in dashnex.json, Zod requestBody/responses, summary, tag); MCP tools acme_bookings_list (status, from, to), acme_bookings_cancel (bookingId, reason) for admins; handlers call BookingService.
 ```
 
 In the report's "API, MCP and Automations" section, each surface gets one line: "Proposed — see finding

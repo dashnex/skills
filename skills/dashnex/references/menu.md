@@ -25,22 +25,24 @@ Read before you add, change, translate or badge a menu item. Menu items come fro
 import type { MenuGetContext } from '@dashnex/system/client'
 import { hasRole } from '@dashnex/auth/client'
 import { getTranslations } from '@dashnex/core/client'
-import { BriefcaseIcon, SettingsIcon, TagsIcon } from '@dashnex/ui/client'
+import { BriefcaseIcon, ListIcon, SettingsIcon, TagsIcon } from '@dashnex/ui/client'
 
-export async function onMenuGet(context: MenuGetContext) {
-  if (!hasRole(context.user, 'acme_crm:read')) return
+export async function onMenuGet(context: MenuGetContext): Promise<void> {
+  if (!hasRole(context.user, 'admin')) return
 
-  const t = await getTranslations('@acme/crm')     // inside the handler, never at module scope
+  const t = await getTranslations('@acme/crm')     // await it here: loads the labels
 
   context.items.push({
     get name() { return t('nav.deals') },           // getter: re-resolves after a language switch
     position: 'sidebar',
     path: '/admin/acme/crm/deals',
     priority: 60,
-    roles: ['acme_crm:read'],
+    roles: ['admin'],
     icon: BriefcaseIcon,
     items: [
-      { get name() { return t('nav.stages') }, path: '/admin/acme/crm/stages', roles: ['acme_crm:write'], icon: TagsIcon },
+      // The list needs its own sub-item, so that /admin/acme/crm/deals/42 also highlights "Deals"
+      { get name() { return t('nav.allDeals') }, path: '/admin/acme/crm/deals', roles: ['admin'], icon: ListIcon },
+      { get name() { return t('nav.stages') }, path: '/admin/acme/crm/stages', roles: ['admin'], icon: TagsIcon },
       { get name() { return t('nav.settings') }, path: '/admin/acme/crm/settings', roles: ['admin'], icon: SettingsIcon },
     ],
   })
@@ -63,10 +65,12 @@ From `@dashnex/system/client`:
 ```ts
 interface MenuGetContext {
   user: any                                    // the signed-in user ({ id, username, roles, contact, … })
-  fetch: (url: string, options?: RequestInit) => Promise<Response>   // authenticated fetch
+  fetch: (url: string, options?: RequestInit) => Promise<Response>   // the plain browser fetch: NOT signed in
   items: AuthMenuItem[]                        // push into this; don't replace or reorder it
 }
 ```
+
+**Don't use `context.fetch` for your API:** it sends no session, so a route with `roles` answers 401. Call your client services, which use `getGlobalAuthFetch()` ([ui.md](ui.md#data-fetching)).
 
 The event is emitted only when a user is signed in, on first load, when the user changes, after a language switch (`auth.locale_changed`) and on `getMenu().refresh()`.
 
@@ -77,15 +81,15 @@ The event is emitted only when a user is signed in, on first load, when the user
 | Field | Type | Meaning |
 |---|---|---|
 | `name` | `string` | Label. **Required.** Make it a getter over a translator. |
-| `path` | `string?` | Where a click navigates (in-app, no reload). Also the item's identity for de-duplication and counters. |
+| `path` | `string?` | Where a click navigates (in-app, no reload); another site needs `openInNewTab`. Also the item's identity for de-duplication and counters, so always set one. |
 | `position` | `'sidebar' \| 'dropdown'` | Where it renders (see [Positions](#positions)). Required on top-level items. |
 | `priority` | `number?` | Higher first; default `0`. |
 | `icon` | component | An icon component, e.g. from `@dashnex/ui/client` (`BriefcaseIcon`). Pass the component, not an element. |
 | `roles` | `string[]?` | Shown only when `hasRole(user, roles)` (inheritance applies). |
 | `items` | `AuthMenuItem[]?` | Sidebar sub-items (one level). |
-| `onClick` | `(item) => Promise<boolean \| void>` | Runs before navigation; see [Click handlers](#click-handlers-and-new-tabs). |
+| `onClick` | `(item) => Promise<void>` | Runs before navigation, and must resolve to `true` for navigation to happen; see [Click handlers](#click-handlers-and-new-tabs). |
 | `openInNewTab` | `boolean?` | Open `path` with `window.open(path, '_blank')`. |
-| `id` | `string?` | DOM id. Auto-derived from `name` as `menu-<slug>` (unique across the menu); set it for a stable anchor that survives translation (tours, tests). Since `@dashnex/types` 1.4.5. |
+| `id` | `string?` | DOM id. Auto-derived from the translated `name` as `menu-<slug>`, so it differs per language; set it (`acme-crm-menu-deals`) for a stable anchor (tours, tests). Since `@dashnex/types` 1.4.5. |
 | `count` | `number?` | Initial badge value. Since `@dashnex/types` 1.4.4. |
 | `counterVariant` | `string?` | `@dashnex/ui` `Badge` variant for the badge (`'zinc'` default; `'red'`, `'blue'`, `'green'`, `'amber'`, …). |
 
@@ -103,61 +107,76 @@ Anything else (including `navbar` from older docs) is not rendered. Use `sidebar
 - All items from all listeners are merged, de-duplicated by `path` (or `name` when there is no `path`) — the **first** item with a key wins — and sorted by `priority`, highest first. Listener order follows listener `priority` (higher first).
 - Built-in values to place yourself against: sidebar *Home* `100` (`/dashboard`); dropdown *My Account* `-90`, *Settings* `-99`. First-party modules use `1`–`99` in the sidebar (e.g. Contacts `97`).
 - In the dropdown, a divider is drawn between items whose `priority` differs. Give related dropdown items the same priority.
-- Items appear progressively: each listener's items show as soon as it finishes. A slow `await` in your listener delays only your items — but keep listeners fast anyway; they run on every rebuild.
+- Listeners run one after another, and items show as each one finishes. **A slow `await` in yours delays the items of every module after it**, on every page load, and on a rebuild the whole new menu. Push your items first; load counts without waiting ([Counters](#counters-badges)).
 
 ## Sub-items
 
 - Only `sidebar` items render `items`. Sub-items need no `position`.
 - A group's sub-items are visible while the group is active (current path is the parent's path or one of the sub-items' paths) or the user expanded it. A parent **without** `path` only toggles its sub-items; a parent **with** `path` navigates and expands.
-- The active item is the sub-item whose `path` equals or prefixes the current path; give sub-items distinct, nested paths (`/admin/acme/crm/stages` under `/admin/acme/crm/deals` group is fine; identical paths are not).
+- **What gets highlighted:** the first sub-item in a group whose `path` equals the current address or is its beginning (`/deals` also covers `/deals/42`). A top-level item matches only its exact address. When nothing matches, the first menu item (*Home*) is highlighted. So:
+  - give the list page its own sub-item with the parent's path, or its detail and edit pages highlight *Home*;
+  - when one sub-item's path is the beginning of another's (`/deals` and `/deals/stages`), put the longer one first.
+- Groups are told apart by their label: two groups with the same `name` expand and highlight together, so name yours after your module.
 - Sub-items are filtered by their own `roles`.
 
 ## Visibility and roles
 
 - `roles` hides the item at render time. Also check roles **in the listener** and return early, so you don't fetch data or build items for users who can't see them.
 - Item roles should match the roles of the page it opens ([pages.md](pages.md#access-by-role)); hiding an item is not access control.
-- Conditional items (feature enabled, entitlement present) are decided in the listener: `await` a cached client service, then push or skip. Never call `context.fetch(...).then(...)` chains; use `async`/`await` or a client service ([ui.md](ui.md#data-fetching)).
+- Conditional items (feature enabled, entitlement present) are decided in the listener: `await` a client service that caches its answer, then push or skip. Catch its errors: when a listener throws before `push`, its items are missing.
 
 ## Click handlers and new tabs
 
 ```ts
-{
+import type { AuthMenuItem } from '@dashnex/types'
+
+// true: continue to `path`; false: stay on the page
+const confirmLeave = async (): Promise<boolean> => !(await hasUnsavedImport())
+
+context.items.push({
   get name() { return t('menu.exportDeals') },
   position: 'dropdown',
   path: '/admin/acme/crm/export',
-  onClick: async () => {
-    if (await hasUnsavedImport()) return false     // stay on the page
-    return true                                    // continue to `path`
-  },
-}
+  onClick: confirmLeave as unknown as AuthMenuItem['onClick'],   // the type says Promise<void>
+})
 ```
 
-Navigation continues only if `onClick` resolves to a **truthy** value. Returning nothing (`void`) cancels navigation, despite the type `Promise<void>`. Use `onClick` without `path` for pure actions (open a dialog via an event, sign out of a service). `openInNewTab: true` opens `path` in a new tab (external docs, public pages).
+Navigation continues only if `onClick` resolves to a **truthy** value. Returning nothing cancels it, although the type is `Promise<void>`; hence the cast. Use `onClick` without `path` for pure actions (open a dialog via an event, sign out of a service); it needs no cast. `openInNewTab: true` opens `path` in a new tab (external docs, public pages).
 
 ## Labels and translations
 
-- Translate with the client `getTranslations` from `@dashnex/core/client`, awaited **inside** the handler (it is a client-only reference; module scope would run on server imports). Expose `name` as a getter.
+- Translate with the client `getTranslations` from `@dashnex/core/client`, awaited **inside** the handler, which makes sure the labels are loaded. Expose `name` as a getter, and don't copy items with `{ ...item }`: that turns the getter into fixed text.
 - Put labels under `nav.*` (sidebar) or `menu.*` (dropdown) in `src/locales/en.json`: only those subtrees (plus `meta.*`) of other modules' catalogs are loaded on every page; other keys render as key paths on pages that aren't yours. See [localization.md](localization.md#key-conventions).
 - The menu rebuilds after a language switch automatically; nothing else to do.
 
 ## Counters (badges)
 
-Counters live in a global store in `@dashnex/system`, keyed by the item's `path` (or `name` without a path). A value `<= 0` hides the badge; values over 99 show `99+`; a collapsed group shows its own count plus its visible sub-items' counts.
+Counters live in a global store in `@dashnex/system`, keyed by the item's `path` (or `name` without a path). A value `<= 0` hides the badge; values over 99 show `99+`; a collapsed group shows its own count plus its visible sub-items' counts. If a sub-item has the parent's `path`, both share one counter and the collapsed group counts it twice: in a group with a badge, leave the parent without a `path`.
 
 ```tsx
 import type { MenuGetContext } from '@dashnex/system/client'
+import { hasRole } from '@dashnex/auth/client'
+import { getTranslations } from '@dashnex/core/client'
 import { getMenu } from '@dashnex/system/client'
 import { countOpenDeals } from '../services/client/deals.js'
 
-export async function onMenuGet(context: MenuGetContext) {
-  context.items.push({ name: 'Deals', path: '/admin/acme/crm/deals', position: 'sidebar', roles: ['acme_crm:read'] })
+export async function onMenuGet(context: MenuGetContext): Promise<void> {
+  if (!hasRole(context.user, 'admin')) return
+
+  const t = await getTranslations('@acme/crm')
+  context.items.push({
+    get name() { return t('nav.deals') },
+    path: '/admin/acme/crm/deals',
+    position: 'sidebar',
+    roles: ['admin'],
+  })
 
   // Don't hold the menu for the count: fill the badge when it arrives.
   void (async () => {
     try {
       getMenu().counters.set('/admin/acme/crm/deals', await countOpenDeals())
-    } catch {
-      // badge stays hidden
+    } catch (error) {
+      console.error('Counting open deals failed', error)   // the badge stays hidden
     }
   })()
 }
@@ -192,5 +211,7 @@ getMenu().refresh()
 - [ ] `name` is a getter over `getTranslations` awaited inside the handler; keys under `nav.*` / `menu.*`
 - [ ] Icons from `@dashnex/ui/client`, passed as components
 - [ ] `onClick` returns `true` when navigation should continue
+- [ ] Every page of a group is covered by a sub-item path; longer paths come first
+- [ ] No `context.fetch` for protected routes
 - [ ] Slow counts load without blocking; `getMenu` imported from `@dashnex/system/client`
 - [ ] `peerDependencies` cover `@dashnex/system` ≥ 1.15.0 if you call `refresh()`

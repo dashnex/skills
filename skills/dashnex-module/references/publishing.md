@@ -43,7 +43,8 @@ Read it before bumping a version, changing dependencies, or submitting.
   "dashnex": { "minAppVersion": "1.1.0" },
   "exports": {
     ".": { "types": "./dist/server.d.ts", "default": "./dist/server.js" },
-    "./client": { "types": "./dist/client.d.ts", "default": "./dist/client.js" }
+    "./client": { "types": "./dist/client.d.ts", "default": "./dist/client.js" },
+    "./pages": { "types": "./dist/pages/index.d.ts", "default": "./dist/pages/index.js" }
   },
   "scripts": { "build": "vite build", "dev": "vite build --watch --mode development", "test": "vitest run" },
   "files": ["dist", "migrations", "public", "dashnex.json", "AGENTS.md", "CLAUDE.md"],
@@ -70,7 +71,7 @@ Read it before bumping a version, changing dependencies, or submitting.
 | `description` | Short, business language. |
 | `dashnex.minAppVersion` | Required by review: valid semver. Inclusive floor for the **app template** version. |
 | `dashnex.maxAppVersion` | Optional, advisory "last tested on": newer apps are not blocked, they show a "may not work with your app version" badge. |
-| `exports` | `.` = server entry, `./client` = client entry. Module CLI commands are loaded from `dist/commands/index.js` of an installed package, so a module that ships commands adds `commands: 'src/commands/index.ts'` to the Vite `build.lib.entry` ([cli.md](../../dashnex/references/cli.md)). See [module-config.md](../../dashnex/references/module-config.md). |
+| `exports` | `.` = server entry, `./client` = client entry (always required), `./pages` = page list for the server. Module CLI commands are loaded from `dist/commands/index.js` of an installed package, so a module that ships commands adds `commands: 'src/commands/index.ts'` to the Vite `build.lib.entry` ([cli.md](../../dashnex/references/cli.md)). See [module-config.md](../../dashnex/references/module-config.md). |
 | `files` | Allowlist of what is published; see [Published files](#published-files). |
 | `peerDependencies` | Platform modules and libraries the app provides, with minimum versions. |
 | `dependencies` | Only third-party packages the app does not ship. Empty is the norm. |
@@ -99,7 +100,7 @@ Common minimums (check the CHANGELOG of the package you use; "Since" notes in th
 
 | You use | Declare |
 |---|---|
-| `consumeRateLimit`, `checkRateLimit`, form tokens, `getClientIp` | `"@dashnex/core": ">=1.5.0"` |
+| `consumeRateLimit`, `checkRateLimit`, form tokens, `getClientIp` | `"@dashnex/core": ">=1.6.0"`; `>=1.22.1` when a limit protects cost or security |
 | `waitUntil(promise)` / `context.waitUntil` | `"@dashnex/core": ">=1.11.0"` |
 | `setOption(key, value, { serverOnly: true })` | `"@dashnex/system": ">=1.16.0"` |
 | `contacts.optin_submitted`, `source` on `contacts.contact_created` | `"@dashnex/contacts": ">=1.9.0"` |
@@ -111,13 +112,15 @@ Common minimums (check the CHANGELOG of the package you use; "Since" notes in th
 
 ## Dependencies
 
-- Platform libraries are **peers**, never `dependencies` and never bundled into `dist/`: `react`,
-  `react-dom`, `drizzle-orm`, `zod`, `@paralleldrive/cuid2`, `next-intl`, `lexical` (via
-  `@dashnex/system`), and the `@dashnex/ui` kit (Radix/Base UI components, `lucide-react`,
-  `react-hook-form`, `date-fns`, `sonner`, …). Full list and severities:
+- Packages the app ships are **peers**, never `dependencies` and never bundled into `dist/`: `react`,
+  `react-dom`, `vinext`, `drizzle-orm`, `zod`, `@paralleldrive/cuid2`, `next-intl`, `lexical` and
+  `@lexical/*`, `dompurify`. Libraries inside `@dashnex/ui` (`lucide-react`, `react-hook-form`, `sonner`, …)
+  are not shipped by the app: list one in `dependencies` when you import it directly. Severities:
   [marketplace-rules.md](../../dashnex-module-review/references/marketplace-rules.md#platform-libraries).
+  For now `libphonenumber-js` and `date-fns` go in `dependencies` ([ui.md](../../dashnex/references/ui.md#libraries)).
 - Keep the template's Vite `external` rule: every bare import stays external, so nothing from
-  `node_modules` is bundled into `dist/`. Bundling a platform library is a high finding.
+  `node_modules` is bundled into `dist/`. Bundling `react`, `react-dom`, `drizzle-orm` or `zod`
+  is a high finding.
 - Third-party `dependencies`: pin to a registry version (no git/URL/file specs), prefer well-known
   packages, and expect reviewers to check each new or changed one.
 

@@ -31,7 +31,7 @@ A part is required only when the module has the thing it describes. Write in pla
 |---|---|---|---|
 | 1 | **What it is** | always | Who it is for, the problem it solves, what an owner gets after installing. Business language, no build steps. |
 | 2 | **Features** | always | Each page, widget and main action, and what the owner, a member or a visitor can do there. |
-| 3 | **Setup** | it has settings, secrets, roles or outside accounts | What to fill in after installing; which outside account or API key is needed and where to get it; which roles the module adds (`dashnex.json` `roles`) and who should get them. |
+| 3 | **Setup** | it has settings, secrets, roles or outside accounts | What to fill in after installing; which outside account or API key is needed and where to get it; which roles the module adds (`dashnex.json` `roles`) and what they are for (usually External API keys). |
 | 4 | **Data and outside services** | it stores records or calls outside services | What it stores, in plain words; **every** outside service it sends data to and what data goes there; what it does not touch. |
 | 5 | **Events it emits** | it emits its own events | For each event: exact name, when it fires (before or after the response), payload fields, the exported TypeScript type, the module version that added it. |
 | 6 | **Integrations** | it has any | External API endpoints and their roles; MCP tools; Automations triggers, conditions and actions; schedules (what runs and how often); queues; server/client exports meant for other modules. |
@@ -108,7 +108,7 @@ you see and manage every booking in Admin → Bookings and the customer gets an 
 
 1. Admin → Bookings → Settings: add your services and working hours.
 2. Optional: Google Calendar sync — paste an API key from Google Cloud Console → APIs & Services → Credentials.
-3. Roles: `acme:bookings-manager` — give it to staff who manage bookings without full admin access.
+3. External API: create a key in Settings → API with the role `acme_bookings:read` (or `acme_bookings:write` to change bookings).
 
 ## Data and outside services
 
@@ -126,9 +126,9 @@ you see and manage every booking in Admin → Bookings and the customer gets an 
 
 ## Integrations
 
-- External API (`/api/v1/acme/...`, role `acme:read` / `acme:write`):
+- External API (`/api/v1/acme/...`, role `acme_bookings:read` / `acme_bookings:write`):
   `GET /acme/bookings`, `GET /acme/bookings/:id`, `POST /acme/bookings/:id/cancel`.
-- MCP tools: `acme_bookings_list`, `acme_booking_cancel` (admins).
+- MCP tools: `acme_bookings_list`, `acme_bookings_cancel` (admins).
 - Automations: trigger `acme_booking_created` (config: service); condition `acme_has_upcoming_booking`;
   action `acme_cancel_booking`.
 - Schedule: every hour, sends reminders for bookings starting in the next 24 hours.

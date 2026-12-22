@@ -29,12 +29,12 @@ import { RateLimitGuard } from '@dashnex/auth'
 import { listDeals, getDeal, createDeal, updateDeal, deleteDeal, importDeals, submitLead } from './deal.js'
 
 export const routes: AuthRoute[] = [
-  { path: '/api/acme/crm/deals', methods: ['GET'], roles: ['acme_crm:read'], handler: listDeals },
-  { path: '/api/acme/crm/deals', methods: ['POST'], roles: ['acme_crm:write'], handler: createDeal },
+  { path: '/api/acme/crm/deals', methods: ['GET'], roles: ['admin'], handler: listDeals },
+  { path: '/api/acme/crm/deals', methods: ['POST'], roles: ['admin'], handler: createDeal },
   { path: '/api/acme/crm/deals/import', methods: ['POST'], roles: ['admin'], handler: importDeals },
-  { path: '/api/acme/crm/deals/:id', methods: ['GET'], roles: ['acme_crm:read'], handler: getDeal },
-  { path: '/api/acme/crm/deals/:id', methods: ['PATCH'], roles: ['acme_crm:write'], handler: updateDeal },
-  { path: '/api/acme/crm/deals/:id', methods: ['DELETE'], roles: ['acme_crm:write'], handler: deleteDeal },
+  { path: '/api/acme/crm/deals/:id', methods: ['GET'], roles: ['admin'], handler: getDeal },
+  { path: '/api/acme/crm/deals/:id', methods: ['PATCH'], roles: ['admin'], handler: updateDeal },
+  { path: '/api/acme/crm/deals/:id', methods: ['DELETE'], roles: ['admin'], handler: deleteDeal },
   {
     path: '/api/acme/crm/leads',
     methods: ['POST'],
@@ -49,7 +49,7 @@ export const routes: AuthRoute[] = [
 | Field | Type | Meaning |
 |---|---|---|
 | `path` | `string` | URL pathname pattern. See [Paths](#paths). |
-| `methods` | `string[]` | HTTP methods, case-insensitive. A route with an empty list is skipped. `HEAD` is not implied by `GET`. |
+| `methods` | `string[]` | HTTP methods, case-insensitive. A route with an empty list is skipped. `HEAD` is not implied by `GET`: list both when crawlers or link checkers may ask for the address. |
 | `handler` | `(request, params, context) => unknown` | See [Handlers](#handlers-and-request-context). |
 | `roles` | `string[]` | Signed-in user must have one of these roles (with inheritance). Omitted or `[]` = no role check. |
 | `guards` | `Guard<AuthContext>[]` | Extra checks run in order after the role check. |
@@ -82,15 +82,15 @@ export const routes: AuthRoute[] = [
 |---|---|---|
 | `/api/ns/deals/:id` | `/api/ns/deals/42` | `{ id: '42' }` |
 | `/api/ns/deals/[id]` | same as `:id` | `{ id: '42' }` |
-| `/api/ns/files/[...path]` | `/api/ns/files/a/b.png` (spread, last segment only) | `{ path: 'a/b.png' }` |
-| `/api/ns/img/[id].png`, `/api/ns/img/:id.png` | `/api/ns/img/42.png` | `{ id: '42' }` |
+| `/api/ns/files/[...path]` | `/api/ns/files/a/b.png` (spread, last segment only); also `/api/ns/files` itself | `{ path: 'a/b.png' }`; `{ path: '' }` |
+| `/api/ns/img/[id].png` | `/api/ns/img/42.png` (use brackets: `:id.png` matches any file name, not only `.png`) | `{ id: '42' }` |
 | `/api/ns/x/pre-[id]-suf` | `/api/ns/x/pre-42-suf` | `{ id: '42' }` |
 
 Matching rules (`Router.findRoute`):
 
 1. Exact `method:path` match first.
-2. Otherwise every pattern for that method is tried and the one with the **most literal segments** wins (`/deals/:id/notes` beats `/deals/:id`). Order in the array does not matter for routes; keeping fixed paths before parameterized ones is still the readable convention.
-3. A **trailing** `:param`/`[param]` also swallows extra segments: `/api/ns/deals/:id` matches `/api/ns/deals/42/notes` with `id = '42/notes'` if no more specific route exists for that method. Validate ids in the service (Zod) so such values fail cleanly.
+2. Otherwise every pattern for that method is tried and the one with the **most literal segments** wins (`/deals/:id/notes` beats `/deals/:id`). On a tie (`/x/:a/notes` and `/x/new/:b` for `/x/new/notes`) the one registered first wins. Otherwise order in the array does not matter for routes; keeping fixed paths before parameterized ones is still the readable convention.
+3. A **trailing** `:param`/`[param]` also swallows extra segments: `/api/ns/deals/:id` matches `/api/ns/deals/42/notes` with `id = '42/notes'` if no more specific route exists for that method. This is dangerous for `DELETE` and `PATCH`: `DELETE /deals/42/notes` reaches `deleteDeal` with `id = '42/notes'`. A trailing slash gives an empty id (`/deals/` → `id = ''`). Look records up by the exact id and answer 404 when there is none; never fall back to "no id = all".
 4. Values are **not URL-decoded**: call `decodeURIComponent` yourself when a param may contain encoded characters.
 5. No match → `core.route_resolve`, then the app (vinext). An unknown `/api/...` path ends in a plain-text `404 Not Found`, not JSON; any other path in the app's pages.
 
@@ -100,7 +100,7 @@ Query strings are not params: read them from `new URL(request.url).searchParams`
 
 Enforced by `@dashnex/auth`'s `core.params` listener before your handler runs:
 
-1. `roles` non-empty → the user is loaded from the `Authorization: Bearer` token (no/invalid → **401** `{ success: false, error: 'Unauthorized' }`), then `hasRole(user, roles)` (fail → **403** `Forbidden`). `context.user` is set.
+1. `roles` non-empty → the user is loaded from the `Authorization: Bearer` header, the only place a session is read from (no/invalid → **401** `{ success: false, error: 'Unauthorized' }`), then `hasRole(user, roles)` (fail → **403** `Forbidden`). `context.user` is set.
 2. Each guard runs in order; a falsy result → **403** `Forbidden`, unless the guard set `context.response` (e.g. `RateLimitGuard` → 429).
 3. No `roles` and no `guards` → public.
 
@@ -108,30 +108,17 @@ Enforced by `@dashnex/auth`'s `core.params` listener before your handler runs:
 |---|---|
 | `['admin']` | admins and owners (`owner` inherits `admin`) |
 | `['user']` | any signed-in user (admins/owners inherit `user`) |
-| `['acme_crm:write']` | users holding that module role (or one that inherits it) |
+| `['acme_crm:write']` | only users holding that module role or one that inherits it: **not owners or admins**, unless your `dashnex.json` says so ([auth.md](auth.md#module-roles)) |
+| `['guest']` | signed-in users only: any non-empty `roles` requires signing in. Don't use it for public routes |
 | `[]` / omitted | everyone, including anonymous visitors |
+
+Cookies don't sign a request in. A plain `fetch`, `<img src>`, `<a href>` download, `window.open` or `EventSource` to a route with `roles` gets 401. In the browser use the auth fetch from a client service ([ui.md](ui.md#data-fetching)); for a protected file, fetch it that way and open the blob, or give out a short-lived signed address.
 
 A guard is `(context: AuthContext) => Promise<boolean | CoreContext>` — **not** `(request, route, params)` as old docs showed. It gets `context.request`, `context.route`, `context.params`, and `context.user` only when the route has `roles`.
 
-```ts
-// src/guards/owns-deal.guard.ts
-import type { AuthContext, Guard } from '@dashnex/types'
-import { getDeals } from '../services/deal.service.js'
+Example: [auth.md](auth.md#guards).
 
-export const OwnsDealGuard: Guard<AuthContext> = async (context) => {
-  try {
-    const deal = await (await getDeals()).findDealById(context.params?.id ?? '')
-
-    return deal?.ownerId === context.user?.id ? context : false
-  } catch (error) {
-    console.error('OwnsDealGuard failed', error)
-
-    return false
-  }
-}
-```
-
-- **A guard must never throw.** The event bus catches listener errors, so a throwing guard is skipped and the handler runs (fails open).
+- **A guard catches its own errors** and returns `false`. Since `@dashnex/auth` 1.16.2 a guard that throws refuses the request with a 500; before, the remaining guards were skipped and the handler ran.
 - Don't repeat the route's role check inside the handler.
 - Built-in guards (`RateLimitGuard`, `SecondFactorGuard`, `FeatureGuard`), roles and `hasRole`: [auth.md](auth.md). Rate limits for public routes: [abuse-protection.md](abuse-protection.md).
 
@@ -167,7 +154,7 @@ export async function createDeal(request: Request, _params: Record<string, strin
 - `context` is the shared per-request object: `request`, `route`, `params`, `user` (routes with `roles`), `waitUntil`, plus anything listeners added.
 - Current user: `context.user` on routes with `roles`; elsewhere `await getUser(request)` from `@dashnex/auth` (`User | null`). See [auth.md](auth.md#current-user-on-the-server).
 - From code that has no `context` parameter (a service called during the request): `getRequestContext()` from `@dashnex/core` returns the same object, or `undefined` outside a request (cron, queue, CLI).
-- Body: `await request.json()`, `await request.formData()`, `await request.text()`. The body can be read once.
+- Body: `await request.json()`, `await request.formData()`, `await request.text()`. The body can be read once. A missing or malformed JSON body answers 400 `Invalid JSON in request body` when `request.json()` throws, so don't catch it (since `@dashnex/core` 1.22.3; earlier versions answer a plain-text 500).
 - Language of the requester: `const t = await getTranslations('<namespace>')` from `@dashnex/core` ([localization.md](localization.md#server-code-outside-a-page)).
 - Handlers stay thin: parse input, call a service, return. No Zod, no DB queries, no business logic, no `try/catch` ([style-guide.md](style-guide.md#route-handlers-routes)).
 
@@ -177,17 +164,27 @@ Return a plain value; `@dashnex/core`'s `core.response` listener turns it into J
 
 | Handler returns | HTTP | Body |
 |---|---|---|
-| `deal` (object without the keys below), array, string, number | 200 | `{ success: true, data: deal }` |
+| `deal` (object without the keys below), array, `null` | 200 | `{ success: true, data: deal }` |
+| `{ deals, total }` | 200 | `{ success: true, data: { deals, total } }` |
 | `undefined` / nothing | 200 | `{ success: true }` |
 | `{ data: deal, status: 201 }` | 201 | `{ success: true, data: deal }` |
 | `{ success: true }` | 200 | `{ success: true, data: { success: true } }` |
 | `{ data: { removed: 3 } }` | 200 | `{ success: true, data: { removed: 3 } }` |
 | `{ success: false, error: 'msg' }` | 400 | `{ success: false, error: 'msg' }` |
+| `{ error: 'msg' }` | **200** | `{ success: true, error: 'msg' }`: looks like success; throw `HttpError` instead |
+| a string, number or boolean | 200 | `{ success: true, data: 5 }` (since `@dashnex/core` 1.22.3; before, the request failed). Prefer an object, `{ count: 5 }`: fields can be added later |
+| `{ status: 204 }` (also 205, 304) | 204 | empty (since `@dashnex/core` 1.22.3; before, the request failed) |
 | a `Response` | as is | as is (streams, files, redirects, custom headers) |
 
-Don't return `{ status: 204 }` (older style guides suggest it): the listener builds a JSON body, and a 204 response with a body throws, so the request fails. Return nothing (200 `{ success: true }`) or `new Response(null, { status: 204 })`.
+When there is nothing to return, prefer returning nothing (200 `{ success: true }`): the client services parse the body as JSON, and a 204 has none.
 
-- The listener looks at the **top-level keys** of what you return: a numeric `status` sets the code, `data` is unwrapped, `error` marks a failure, `success: false` without `status` gives 400, and `success` in the body is `status` in 200–299. If an entity has any of these keys itself (a numeric `status` column, a `data` field), wrap it: `return { data: entity }`.
+- The listener looks at the **top-level keys** of what you return:
+  - a whole-number `status` from 200 to 599 becomes the HTTP code, and `success` in the body is true for 200–299. Any other `status` (`3`, `'active'`) is an ordinary field of the entity (numbers since `@dashnex/core` 1.22.3; before, the request failed).
+  - `data` is unwrapped and **everything next to it is dropped**: `{ data: deals, total: 9 }` loses `total`. Return `{ deals, total }`.
+  - `error` is copied to the body, and the rest of the object is dropped. It doesn't change the code.
+  - `success: false` without `status` gives 400.
+- If an entity has one of these keys as a column (`status` as a number, `data`, `error`, `success`), wrap it: `return { data: entity }`. Lists are safe: only the array itself is looked at.
+- Dates become ISO strings; `Map` and `Set` become `{}`, so convert them to objects or arrays.
 - Throw `HttpError` for failures instead of returning `{ error, status }` ([Errors](#errors)).
 - Return full entities; don't hand-pick columns ([style-guide.md](style-guide.md#return-types)).
 - Never return secrets (API keys, tokens, password hashes) — strip them in the service.
@@ -201,20 +198,20 @@ Don't return `{ status: 204 }` (older style guides suggest it): the listener bui
 |---|---|---|
 | `new HttpError('Deal not found', 404)` (`@dashnex/core`) | the given status (default 500) | `{ success: false, error: 'Deal not found' }` |
 | `ZodError` | **422** | `{ success: false, error: '<first issue message>', errors: [{ field: 'a.b', message }] }` |
-| D1 `UNIQUE constraint failed` | 409 | `A record with this value already exists` |
+| D1 `UNIQUE constraint failed` (inside `db.batch()` since `@dashnex/core` 1.22.4; before, 500) | 409 | `A record with this value already exists` |
 | D1 `NOT NULL` / `FOREIGN KEY constraint failed` | 400 | generic message |
 | other database error | 500 | `Internal Server Error` (since `@dashnex/core` 1.10.2) |
 | anything else | 500 | `Internal Server Error` (plain text) |
 
-The module template's AGENTS.md says Zod errors give 400 — the code answers **422** with a per-field `errors` array; clients should read both. Write user-facing messages in your Zod schemas and translate them ([localization.md](localization.md)).
+The plain-text 500 is not JSON, so a client that always calls `response.json()` fails on it; check `response.ok` first. Clients can show `error` for the first problem or `errors` next to each field. Write user-facing messages in your Zod schemas and translate them ([localization.md](localization.md)).
 
 ## Request lifecycle
 
 For a request a route handles (all server events; listeners registered in `server.ts`):
 
 ```
-core.request          context: { request }            set context.response to answer early
-core.route_resolve    only when no registered route matches (see below)
+(route lookup)        registered routes first, then core.route_resolve; nothing found → the app's pages, no events below
+core.request          context: { request, route }     set context.response to answer early (roles are NOT checked yet)
 core.route            context.route is known (CORS preflight answers here)
 core.params           context.params extracted; @dashnex/auth enforces roles + guards (priority 100)
 handler               (skipped if a listener already set context.response)
@@ -222,7 +219,7 @@ core.error            on throw; set context.response to override the 500
 core.response         plain values → JSON; CORS headers added
 ```
 
-Listener rules, priorities and the public events: [events.md](events.md). Don't do heavy work in `core.request`/`core.route`; they run for every API call.
+Listener rules, priorities and the public events: [events.md](events.md). Don't do heavy work in `core.request`/`core.route`; they run for every API call. An unknown `/api/…` address also gets `core.request` (without `route`) before its 404; page requests don't.
 
 ## CORS
 
@@ -234,7 +231,9 @@ Browsers on other origins (embedded widgets, opt-in forms on other sites) need `
 | `'https://shop.example.com'` | that origin, only when it matches |
 | `['https://a.com', 'https://b.com']` | the request's origin when listed |
 
-Preflight `OPTIONS` is answered with 204 by core. Allowed request headers are only `Content-Type`, so cross-origin calls can't send `Authorization`: CORS routes are effectively public — give them `roles: []`, a rate limit and a form token ([abuse-protection.md](abuse-protection.md)).
+Preflight `OPTIONS` from an allowed origin is answered with 204 by core. **Without `cors`, or from another origin, an `OPTIONS` request runs your handler** like a normal call (after the role check and guards), so a public handler that changes data must not rely on its `methods` alone: start it with `if (request.method === 'OPTIONS') return` when that matters. `cors` controls what browsers let other sites read; it doesn't block the request itself.
+
+Allowed request headers are only `Content-Type`, so cross-origin calls can't send `Authorization`: CORS routes are effectively public — give them `roles: []`, a rate limit and a form token ([abuse-protection.md](abuse-protection.md)).
 
 ## Addresses you can't register up front: core.route_resolve
 
@@ -275,5 +274,5 @@ export async function onRouteResolve(ctx: RouteResolveContext) {
 - [ ] Guards are in `src/guards/`, catch their own errors, return `false` or the context
 - [ ] Handler params are typed; handler only parses, calls a service, returns
 - [ ] Plain return values; `HttpError` for known failures; no `try/catch` in handlers
-- [ ] Entities with `status`/`data`/`error`/`success` keys are wrapped in `{ data }`
+- [ ] Entities with a numeric `status` or `data`/`error`/`success` keys are wrapped in `{ data }`; totals are not next to `data`
 - [ ] No secrets in responses; `@dashnex/auth` (and `@dashnex/core` minimum for features used) in `peerDependencies`

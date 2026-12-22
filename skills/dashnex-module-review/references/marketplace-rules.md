@@ -13,6 +13,7 @@ review, or before submitting your own module.
 - [Translations](#translations)
 - [Platform libraries](#platform-libraries)
 - [Events only collect data or announce what happened](#events-only-collect-data-or-announce-what-happened)
+- [Package and page setup](#package-and-page-setup)
 - [Widgets on members' dashboards](#widgets-on-members-dashboards)
 - [Installer contact details](#installer-contact-details)
 - [Rules covered in security.md](#rules-covered-in-securitymd)
@@ -37,7 +38,9 @@ Cite "§ Marketplace: namespace". Every **admin page** and every **API route** t
 under its namespace, so two developers can't ship the same page or endpoint:
 
 - admin pages: `/admin/<namespace>/<page>`
-- API routes: `/api/<namespace>/<…>`
+- API routes: `/api/<namespace>/<…>`, including feeds, embed scripts and images
+- public and member pages: `/<namespace>/<…>`, or an address the app's admin can change in the module's
+  settings ([pages.md](../../dashnex/references/pages.md#public-addresses-the-admin-can-change))
 - `<namespace>` = the package scope without `@` (`@acme/crm` → `/admin/acme/…`, `/api/acme/…`); for
   `@dashnex/<address>` it is the address. It must match the scope **exactly**.
 
@@ -49,14 +52,29 @@ listeners and links/redirects to its own pages; API routes (`src/routes/`, `dist
 |---|---|
 | No namespace (`/admin/<page>`, `/api/<thing>`) | **high** |
 | A namespace that doesn't match the scope (`@genxpro/…` using `/admin/genx/…` or `/api/genx/…`) | **medium**, name the scope it must use |
+| A public or member page at a fixed address outside the namespace (`/book`, `/pay`, `/hub`) | **medium**, `Fix:` make the address a setting the app's admin can change; don't ask to move it |
+| The same page when the admin can already change its address | no finding |
 
-**Fix:** move every page and route under `/admin/<scope>/…` and `/api/<scope>/…`. Note for authors:
+**Fix:** move every admin page and API route under `/admin/<scope>/…` and `/api/<scope>/…`. Note for authors:
 `dashnex module init` rewrites the template to `/<address>/page` and `/api/<address>`, which is correct
 only for `@dashnex/<address>`; a namespaced module must move them (e.g. `/admin/acme/crm`, `/api/acme/crm`).
 
-Use the same prefix for the module's other public identifiers: its own event names, MCP tool names
-(`<namespace>_<action>`), automation step `type`s (`<namespace>_<event_or_action>`), External API paths
-and roles (`<namespace>:read`, `<namespace>:write`) — see [integrations.md](integrations.md).
+The module's other public identifiers start with the namespace too:
+
+| Identifier | Name for `@acme/crm` |
+|---|---|
+| Own events | `acme_crm.deal_won` ([events.md](../../dashnex/references/events.md#emitting-your-own-events)) |
+| Roles | `acme_crm:read`, `acme_crm:write` ([module-config.md](../../dashnex/references/module-config.md#dashnexjson)) |
+| MCP tools, automation step `type`s | `acme_<action>`, `acme_<event_or_action>` ([integrations.md](integrations.md)) |
+| External API paths | `/acme/…` |
+| Tables and indexes | `acme_crm_deals` ([database.md](../../dashnex/references/database.md#how-the-database-is-shared)) |
+| Bindings | `ACME_CRM_JOBS` ([module-config.md](../../dashnex/references/module-config.md#dashnexjson)) |
+
+A table with a general name (`bookings`, `settings`) → **medium**: with `CREATE TABLE IF NOT EXISTS` two modules
+silently share one table. For a released table the fix is a new table with the data copied, never a rename.
+An event or role under another module's prefix (`contacts.…`, `core.…`) → **medium**. A name without the
+namespace → **low**, `Consider:`. For names already released, never ask to rename: a renamed event, role or
+tool breaks the modules, users and API keys that use it. `acme:read` (without the address) is not a finding.
 
 ## minAppVersion
 
@@ -78,8 +96,14 @@ too old. So the peer minimums must cover every platform API the module uses, e.g
 
 | Uses | Needs |
 |---|---|
-| `consumeRateLimit` and other abuse-protection helpers | `"@dashnex/core": ">=1.5.0"` |
+| `consumeRateLimit` and other abuse-protection helpers | `"@dashnex/core": ">=1.6.0"`; `>=1.22.1` when the limit protects cost or security (before, a burst could exceed it) |
 | `waitUntil` / `context.waitUntil` | `"@dashnex/core": ">=1.11.0"` |
+| `core.route_resolve` | `"@dashnex/core": ">=1.12.0"` |
+| `getTranslations` in routes, listeners, cron and queues | `"@dashnex/core": ">=1.15.0"` |
+| `emit(…, { throwOnError: true })`, `EventListenerError` | `"@dashnex/core": ">=1.19.0"` |
+| `./pages`, `ssr: true`, `core.page_resolve` | `"@dashnex/core": ">=1.20.0"`, `"@dashnex/system": ">=1.19.0"` |
+| `lazyComponent`, `lazyListener` | `"@dashnex/core": ">=1.21.0"` |
+| `formatDate`, `formatTime`, `formatDateTime` | `"@dashnex/core": ">=1.22.0"` |
 | `setOption(…, { serverOnly: true })` | `"@dashnex/system": ">=1.16.0"` |
 | `contacts.optin_submitted`, `source` on `contacts.contact_created` | `"@dashnex/contacts": ">=1.9.0"` |
 | `contacts.contact_delete_check`, `contacts.contact_merge_check`, `contacts.contact_merged`, `mode` on `contacts.contact_deleted`, `erasedLookup` | `"@dashnex/contacts": ">=1.11.0"` |
@@ -89,8 +113,10 @@ A missing or too-low peer minimum is the finding (area `security`, dependencies 
 happens on the oldest version the range allows ([report-format.md](report-format.md#severity)). Never
 ask to raise `minAppVersion` for a platform module feature. **Fix:** raise the minimum in
 `peerDependencies`. Modules the app may not have and whose code or types the module imports (`@dashnex/emails` for
-Automations, `@dashnex/contacts`, `@dashnex/instrachat`, …) are optional peers. `@dashnex/api` and
-`@dashnex/mcp` need no peer: their types come from `@dashnex/types` (`peerDependenciesMeta: { "<pkg>": { "optional": true } }`).
+Automations, `@dashnex/contacts`, `@dashnex/instrachat`, …) are optional peers
+(`peerDependenciesMeta: { "<pkg>": { "optional": true } }`). `@dashnex/api` and `@dashnex/mcp` need no peer:
+their types come from `@dashnex/types`; only a module that imports `@dashnex/mcp` runtime exports lists it as an
+optional one.
 Version table and details: [publishing.md](../../dashnex-module/references/publishing.md#peerdependencies-vs-minappversion).
 
 ## Translations
@@ -106,6 +132,9 @@ the source of truth; every other language falls back to it. How catalogs work:
 | English only | **low**, `Consider:` (never an issue) offer translations into the app's default languages `es`, `es-419` and `pt`, one catalog per language mirroring `en`'s keys (missing keys fall back to English), registered in both entries |
 | Ships some of `es`, `es-419`, `pt` | **low**, `Consider:` offer only the missing ones |
 | Ships all of them | no finding |
+| `locales` registered in only one entry: server texts or the browser's language switch stay in English | **low** |
+| An email or notice to someone else written in the language of the person who triggered it, instead of `resolveUserLocale()` | **low** |
+| The module's own language switch calls `useSetLocale()` without saving the choice: a signed-in user's old language comes back | **low** |
 
 Hard-coded, untranslated or raw-key text visible in the UI is a style finding (see
 [style-checklist.md](style-checklist.md#ui-checks)).
@@ -113,8 +142,11 @@ Hard-coded, untranslated or raw-key text visible in the UI is a style finding (s
 ## Platform libraries
 
 Cite "§ Marketplace: platform libraries". Modules use what the platform already ships instead of bringing
-their own. These are peers of `@dashnex/core` / `@dashnex/ui` / `@dashnex/system` and must be
-`peerDependencies`, never `dependencies` or bundled into `dist/`:
+their own. **Packages the app itself ships must be `peerDependencies`**, never `dependencies` or bundled into
+`dist/`: `react`, `react-dom`, `vinext`, `drizzle-orm`, `zod`, `@paralleldrive/cuid2`, `lexical` and
+`@lexical/*`, `next-intl`, `dompurify`. The libraries inside `@dashnex/ui` (`lucide-react`, `react-hook-form`,
+`sonner`, `clsx`, …) are not shipped by the app: a module that imports one lists it in `dependencies`, and that
+is not a finding. What to use for each need:
 
 | Need | Use | Not |
 |---|---|---|
@@ -125,8 +157,13 @@ their own. These are peers of `@dashnex/core` / `@dashnex/ui` / `@dashnex/system
 | i18n | `next-intl` (via `@dashnex/core`) | other i18n libraries |
 | Rich text | `lexical` via `@dashnex/system` | other editors |
 | UI kit | `@dashnex/ui` components (Radix/Base UI based), `lucide-react`, `react-hook-form` + `@hookform/resolvers`, `date-fns`, `sonner`, `react-day-picker`, `cmdk`, `vaul`, `framer-motion`, `clsx` / `tailwind-merge` / `class-variance-authority`, Tailwind | MUI, Ant, Chakra, Mantine, Bootstrap; other icon sets, form libs, date libs (moment, dayjs, luxon), toast libs |
+| Showing dates and times | `formatDate`, `formatTime`, `formatDateTime` from `@dashnex/core` ≥ 1.22.0 | `toLocale*String`, `Intl.DateTimeFormat`, other libraries |
+| Sanitizing HTML | `dompurify` | other sanitizers |
+| HTTP | `useAuth()`, `getGlobalAuthFetch()` | axios, SWR, React Query |
 | Phone numbers | `libphonenumber-js` | other phone parsing, hand-written phone regexes |
 | Countries, states | `countries`, `countryStates`, `getStatesForCountry`, `hasStates` from `@dashnex/system/client` | own lists, other country packages |
+
+Author rules: [ui.md](../../dashnex/references/ui.md#libraries).
 
 **Check:** `dependencies` / `peerDependencies`, imports in source or `dist/`, and code that re-implements
 one of these.
@@ -134,10 +171,16 @@ one of these.
 | Finding | Severity |
 |---|---|
 | A different UI framework or ORM; or a second copy of `react` / `react-dom` / `drizzle-orm` / `zod` in `dependencies` or bundled into `dist/` (breaks or conflicts with the app) | **high** |
-| An alternative library, or own code duplicating one of the above (own country list, own phone parsing, another date/validation/UI lib) | **medium** |
-| A platform library in `dependencies` instead of `peerDependencies`, not bundled | **low** |
+| An alternative library, or own code duplicating one of the above (own country list, own phone parsing, another date/validation/form lib), unless a row below says otherwise | **medium** |
+| Not using `@dashnex/ui` components: hand-built buttons, dialogs, tables or inputs, another component library, icon set or toast lib | **low**, `Consider:` (never a requirement, even when bundled) use the `@dashnex/ui` component, named |
+| A package the app ships in `dependencies` instead of `peerDependencies`, not bundled (except the four above) | **low** |
+| Dates shown with `toLocale*String` or `Intl.DateTimeFormat`; axios, SWR or React Query for the app's own API | **low**, `Consider:` |
+| Dates shown wrong: `useFormatter().dateTime` or `{when, date}` in a message (always UTC), or a date without a time formatted without `timeZone: 'UTC'` (a day early in America) ([localization.md](../../dashnex/references/localization.md#dates-and-time-zones)) | **medium** |
+| `libphonenumber-js` or `date-fns` in `dependencies` or in `peerDependencies` | no finding until the app template ships them |
 
-**Fix:** name the platform replacement and move the package to `peerDependencies`.
+**Fix:** name the platform replacement; move a package the app ships to `peerDependencies`. Write **one** finding for
+all `@dashnex/ui` gaps, not one per component. A visible problem caused by the module's own UI (unreadable
+dark theme, broken mobile layout) is a separate style finding with its own severity.
 
 ## Events only collect data or announce what happened
 
@@ -158,12 +201,52 @@ Report as **medium** (`Fix:`):
 methods, documented in the README) for other modules to import and call — with this package as an
 optional peer of the caller — and remove the command listener. To get data from another module, import
 that module's exported service instead of emitting its event. Listeners that only collect data or react
-to "it happened" events are fine. Event system: [events.md](../../dashnex/references/events.md).
+to "it happened" events are fine. A module's own event emitted with `{ throwOnError: true }` so that others can
+clean up before it removes a record is allowed too.
+
+Also check, for each listener and each `emit` (rules: [events.md](../../dashnex/references/events.md)):
+
+| Finding | Severity |
+|---|---|
+| A listener throws to deny access or stop an operation: the event bus only logs it and the operation goes on (except where the emitter passes `throwOnError`) | by effect; an access check that doesn't work is **high** |
+| A listener changes the record whose event it handles, without a condition that ends the repetition | **high** |
+| A listener on `core.*`, `core.request`, `core.params`, `core.route_resolve`, `core.page_resolve` or `system.before_page_load` queries the database or an outside service for paths the module doesn't own | **medium** |
+| Pushes into the array of `core.menu_get` or `core.widgets_get`: the item is added again on every read | **medium**, `Fix:` use `system.menu_get` / `system.widgets_get` |
+| Announces something before it is saved | **medium** |
+| A released event renamed, or a payload field removed or renamed, in a minor or patch version | **medium** |
+| Announces without `waitUntil`, or passes its own entity instead of a copy | **low** |
+| Event missing from the README | README finding ([readme.md](../../dashnex-module/references/readme.md#how-review-checks-it)) |
 
 Before reporting a module that hooks another module's routes or reads its tables, check the events that
 module emits and name the replacement ([security.md](security.md#3-ingress--incoming-surface)).
 
+## Package and page setup
+
+Cite "§ Marketplace: module setup". Mistakes that break the app or the module's pages. Author rules:
+[module-config.md](../../dashnex/references/module-config.md), [pages.md](../../dashnex/references/pages.md).
+
+| Finding | Severity |
+|---|---|
+| No `./client` export, or a binding name another module can also use (`JOBS`, `QUEUE`): the app's build fails | **high** |
+| `schedules`, queues or Durable Objects declared without a `./worker` entry that exports their handler | **high** |
+| `[...rest]` anywhere but the end of a page path: every page after it stops matching | **high** |
+| A page whose `layout` names a layout nobody registers: the page crashes | **high** |
+| An app route, page or menu item that requires only a module role (`acme_crm:read`) while `dashnex.json` doesn't let `admin` inherit it: owners and admins get "Access denied" ([auth.md](../../dashnex/references/auth.md#module-roles)) | **high**, `Fix:` use `admin`, or add `"admin": ["acme_crm:write"]` |
+| A public page without a public layout: visitors are sent to sign in, or get a 404 when the page is claimed in `core.page_resolve` | **medium** |
+| Files directly in `public/` instead of a folder named after the module: they overwrite the app's files | **medium** |
+| Browser code (pages, components, `client.ts`, client listeners) that imports a server entry such as `@dashnex/core` or `@dashnex/auth` (`import type` is fine): the whole server side is downloaded on every page | **medium**, `Fix:` import from `/client` |
+| Menu items only in the `menu` field of the config: they are never shown | **medium**, `Fix:` a `system.menu_get` listener ([menu.md](../../dashnex/references/menu.md)) |
+| A menu listener that waits for a request before adding its items (it delays the menus of all modules after it), or an `onClick` with a `path` that doesn't resolve to `true` (the click does nothing) | **medium** |
+| Detail or edit pages that highlight *Home* because no sub-item covers their address ([menu.md](../../dashnex/references/menu.md#sub-items)) | **low** |
+| A page with `roles` and a layout other than the default: signed-out visitors see "Access denied" instead of the sign-in page | **low** |
+| `title: t('…')` instead of a getter: the title stays in the first language | **low** |
+| `pages` without a `./pages` export | **medium** when a page uses `ssr: true`, else **low** |
+| A plan limit (`variables`) checked only in the browser; a number variable whose pattern isn't exactly `^[1-9][0-9]*$` | **medium** |
+| Pages or listeners for a single screen not loaded on demand | **low**, `Consider:` `lazyComponent` / `lazyListener` ([lazy-modules.md](../../dashnex/references/lazy-modules.md)) |
+
 ## Widgets on members' dashboards
+
+Author rule: [ui.md](../../dashnex/references/ui.md#platform-ui-building-blocks).
 
 - Placing the module's own widget on members' dashboards automatically (e.g. `POST /api/widgets`,
   `placeWidget`) is **allowed**.

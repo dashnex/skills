@@ -9,6 +9,7 @@ page props, layouts, access by role, titles, page events, SEO metadata, settings
 - [Registering pages](#registering-pages)
 - [Loading page code on demand](#loading-page-code-on-demand)
 - [Paths and matching](#paths-and-matching)
+- [Public addresses the admin can change](#public-addresses-the-admin-can-change)
 - [The page component](#the-page-component)
 - [Layouts](#layouts)
 - [Access by role](#access-by-role)
@@ -23,10 +24,10 @@ page props, layouts, access by role, titles, page events, SEO metadata, settings
 
 ## How a page is rendered
 
-Module pages are resolved and rendered **in the browser**. The app's catch-all `src/app/[...path]/page.tsx` renders `AuthPage` from `@dashnex/system`, which on every navigation:
+By default module pages are rendered **in the browser**. The app's catch-all `src/app/[...path]/page.tsx` renders `AuthPage` from `@dashnex/system`. The server first decides who owns the path (nobody → a real 404) and sends the title and metadata; then the browser, on every navigation:
 
 1. waits for the auth state (`useAuth()`), emits `system.layouts_get` to collect layouts;
-2. emits `system.before_page_load` (a listener may set `context.page` itself, e.g. DB-backed pages);
+2. emits `system.before_page_load` (a listener may set `context.page` itself, e.g. DB-backed pages; then steps 3 and 4 are skipped);
 3. otherwise matches `window.location.pathname` against registered pages (`router.loadPage`);
 4. emits `system.after_page_load` (a listener may unset `context.page` → 404);
 5. loads the owning module's translation catalog, picks the layout, wraps the component in `RoleGuard` when the page has `roles`, and renders it.
@@ -37,44 +38,40 @@ Pages with `ssr: true` render on the server instead (see [Server-rendered pages]
 
 ## Registering pages
 
-Export an `AuthPage[]` from `src/pages/index.tsx` and put it on the **client** `ModuleConfig`:
+Export an `AuthPage[]` from `src/pages/index.tsx`, put it on the **client** `ModuleConfig` (`pages` in `src/client.ts`) and export the same file as the package's `./pages` entry, so the server knows the paths, titles and metadata ([module-config.md](module-config.md)):
 
 ```tsx
 // src/pages/index.tsx
 import type { AuthPage } from '@dashnex/types'
-import { getTranslations } from '@dashnex/core/client'
-import DealsPage from './DealsPage.js'
-import DealEditPage from './DealEditPage.js'
-import DealViewPage from './DealViewPage.js'
-import PipelineEmbedPage from './PipelineEmbedPage.js'
+import { getTranslations, lazyComponent } from '@dashnex/core/client'
 
-const t = getTranslations('@acme/crm')     // client-only file: module-scope translator is fine
+const t = getTranslations('@acme/crm')     // safe at module scope; call t() only inside getters
 
 export const pages: AuthPage[] = [
   {
     path: '/admin/acme/crm/deals',
     get title() { return t('meta.deals.title') },
     get description() { return t('meta.deals.description') },
-    roles: ['acme_crm:read'],
-    component: DealsPage,
+    roles: ['admin'],
+    component: lazyComponent(() => import('./DealsPage.js')),
   },
   {
     path: '/admin/acme/crm/deals/:id/edit',       // more specific before /:id
     get title() { return t('meta.dealEdit.title') },
-    roles: ['acme_crm:write'],
-    component: DealEditPage,
+    roles: ['admin'],
+    component: lazyComponent(() => import('./DealEditPage.js')),
   },
   {
     path: '/admin/acme/crm/deals/:id',
     get title() { return t('meta.deal.title') },
-    roles: ['acme_crm:read'],
-    component: DealViewPage,
+    roles: ['admin'],
+    component: lazyComponent(() => import('./DealViewPage.js')),
   },
   {
     path: '/acme/crm/pipeline/[token]',            // public page, no app chrome
     get title() { return t('meta.pipeline.title') },
     layout: 'Full Width Layout',
-    component: PipelineEmbedPage,
+    component: lazyComponent(() => import('./PipelineEmbedPage.js')),
   },
 ]
 ```
@@ -84,12 +81,12 @@ export const pages: AuthPage[] = [
 | Field | Type | Meaning |
 |---|---|---|
 | `path` | `string` | Browser path pattern. Must be a **string literal**: the build reads page paths from this file with a regex to tell the server which module owns a path. |
-| `title` | `string` | Document title (`<title>`), set on the client. Use a getter over a translator. |
-| `description` | `string?` | `<meta name="description">`, set on the client. |
+| `title` | `string` | Document title (`<title>`). Use a getter over a translator. In the server's HTML when the module has a `./pages` entry, otherwise set in the browser. |
+| `description` | `string?` | `<meta name="description">`, same rules as `title`. |
 | `component` | `React.ComponentType<any>` | The page; must be `'use client'`. Rendered with `params`, `searchParams` and `props`. Any React component, including one from [`lazyComponent()`](#loading-page-code-on-demand) (accepted by the type since `@dashnex/types` 1.10.1). |
 | `roles` | `string[]?` | Who may see it; others get `AccessDenied`. UI only — see [Access by role](#access-by-role). |
 | `layout` | `string \| Component \| null \| undefined` | See [Layouts](#layouts). Omitted = `AuthenticatedLayout` (sign-in required). |
-| `metadata` | `Metadata \| (props, parent) => Promise<Metadata>` | Server-rendered metadata; read only when the page is also registered on the server. See [SEO](#seo-metadata-and-sitemap). |
+| `metadata` | `Metadata \| (props, parent) => Promise<Metadata>` | Server-rendered metadata; read only on the server, so the module needs a `./pages` entry. See [SEO](#seo-metadata-and-sitemap). |
 | `ssr` | `boolean?` | Render the page on the server for every visitor. Only for pages whose first render needs no viewer and shows real content. Since `@dashnex/types` 1.10.0. |
 | `props` | `Record<string, unknown>?` | Serializable data spread into `component`. Filled by the `core.page_resolve` event (server) or by page listeners (browser). Since `@dashnex/types` 1.10.0. |
 
@@ -98,26 +95,8 @@ export const pages: AuthPage[] = [
 Since `@dashnex/core` 1.21.0 (declare it in `peerDependencies`). Every page imported directly into `src/pages/index.tsx` ships in the client bundle every visitor downloads. Wrap the import in `lazyComponent` from `@dashnex/core/client` so the page's code (and everything it imports) is fetched the first time the page renders:
 
 ```tsx
-// src/pages/index.tsx
-import type { AuthPage } from '@dashnex/types'
-import { getTranslations, lazyComponent } from '@dashnex/core/client'
-
-const t = getTranslations('@acme/crm')
-
-export const pages: AuthPage[] = [
-  {
-    path: '/admin/acme/crm/deals',
-    get title() { return t('meta.deals.title') },
-    roles: ['acme_crm:read'],
-    component: lazyComponent(() => import('./DealsPage.js')),                        // default export
-  },
-  {
-    path: '/admin/acme/crm/deals/:id',
-    get title() { return t('meta.deal.title') },
-    roles: ['acme_crm:read'],
-    component: lazyComponent(() => import('./DealViewPage.js').then((m) => m.DealViewPage)), // named export
-  },
-]
+component: lazyComponent(() => import('./DealsPage.js'))                                  // default export
+component: lazyComponent(() => import('./DealViewPage.js').then((m) => m.DealViewPage))   // named export
 ```
 
 - `lazyComponent(loader, { fallback? })` returns a component with `preload(): Promise<Component>` (fetches once) and `loaded` (the real component once fetched). The loader resolves to a module with a `default` export or to the component itself. `fallback` is shown while the code loads (default: nothing).
@@ -132,11 +111,23 @@ export const pages: AuthPage[] = [
 
 ## Paths and matching
 
-- Admin pages: `/admin/<namespace>/…` (`@acme/crm` → `/admin/acme/…`; `@dashnex/<address>` → `/admin/<address>/…`). Marketplace review rejects pages outside the namespace. Member and public pages: still start with your namespace segment (`/acme/…`). Never `/api/…`.
-- Params: `:id` or `[id]`; embedded `[id].pdf`, `pre-[id]`. A trailing `[...rest]` matches deeper paths but its value is **not** passed in `params` (read `usePathname()` instead).
-- Pages match **in registration order, first match wins** — and a trailing param also matches longer paths (`/deals/:id` matches `/deals/42/edit`, with `id = '42'`). List specific paths before parameterized ones.
+- Admin pages: `/admin/<namespace>/…` (`@acme/crm` → `/admin/acme/…`; `@dashnex/<address>` → `/admin/<address>/…`). Marketplace review rejects pages outside the namespace. Member and public pages: start with your namespace segment (`/acme/…`); a shorter public address such as `/book` must be one the admin can change ([below](#public-addresses-the-admin-can-change)). Never `/api/…`.
+- Params: `:id` or `[id]`; embedded `[id].pdf`, `pre-[id]`. A trailing `[...rest]` matches deeper paths (and the path without it) but its value is **not** passed in `params.rest` (read `usePathname()` instead). Use `[...rest]` only as the last segment: anywhere else it breaks matching for **every** page after it.
+- Pages match **in registration order, first match wins** — and a trailing param also matches longer paths (`/deals/:id` matches `/deals/42/edit`, with `id = '42'`, unlike API routes, where `id` is `'42/edit'`) and an empty one (`/deals/`, `id = ''`). List specific paths before parameterized ones.
 - Modules register in alphabetical order, then the app; when two register the identical path, the later registration replaces the earlier page. Don't reuse another module's paths.
 - A registered API route with the same path wins over the page (routes are checked first on the server).
+
+## Public addresses the admin can change
+
+Visitors like short addresses (`/book`, `/pay`, `/hub`), but two modules, or a module and the owner's own page, can want the same one, and then one silently hides the other. So a public address outside your namespace must be a **setting the app's admin can change**:
+
+- Add the address to your settings page and keep it in an option (e.g. `acmeBookingPath`, default `book`). The namespaced address (`/acme/book`) can be the default too.
+- Don't register the address as a fixed route or page. Read the setting and claim the address at run time: `core.route_resolve` for responses your handler builds ([routes.md](routes.md#addresses-you-cant-register-up-front-coreroute_resolve)), `core.page_resolve` for React pages ([Server-rendered pages](#server-rendered-pages)). Both run for every page request, so answer from memory. A page claimed this way needs no browser listener, but must have a public layout ([why](#server-rendered-pages)).
+- Validate the value on the server: lowercase letters, digits and dashes; refuse `api`, `admin`, `uploads`, sign-in pages and addresses your app already uses.
+- Build every link (emails, QR codes, menus, embeds, sitemap) from the setting, never from a constant.
+- When the admin changes it, redirect the old address to the new one so links already sent keep working.
+- Feeds, embed scripts, images and other machine endpoints stay under `/api/<namespace>/…`.
+- Say in the README which address the module uses and where to change it.
 
 ## The page component
 
@@ -146,7 +137,7 @@ export const pages: AuthPage[] = [
 
 import { use, useEffect, useState } from 'react'
 import { useTranslations } from '@dashnex/core/client'
-import { Heading, Loading } from '@dashnex/ui/client'
+import { Heading, Spinner } from '@dashnex/ui/client'
 import { getDeal, type Deal } from '../services/client/deals.js'
 
 export default function DealViewPage({ params }: { params: Promise<{ id: string }> }) {
@@ -161,14 +152,15 @@ export default function DealViewPage({ params }: { params: Promise<{ id: string 
     load()
   }, [id])
 
-  if (!deal) return <Loading />
+  if (!deal) return <Spinner className="size-6" />
 
   return <Heading>{t('deal.heading', { name: deal.name })}</Heading>
 }
 ```
 
 - Props: `params: Promise<Record<string, string>>` (path params) and `searchParams: Promise<Record<string, string | string[] | undefined>>`. Unwrap with React's `use()`. Param values are not URL-decoded.
-- The component renders only in the browser (no SSR of module page content): fetch data in effects through client services ([ui.md](ui.md#data-fetching)), never import server code.
+- Without `ssr: true` the component renders only in the browser. Fetch data in effects through client services ([ui.md](ui.md#data-fetching)); never import server code (`@dashnex/core`, services, models).
+- A page rendered on the server gets its data as extra props (`props` from `core.page_resolve`). Its first render must be the same on both sides: no `window`, `localStorage`, `Date.now()` or signed-in user outside effects.
 - Don't export Next-style `metadata`/`generateMetadata` from page components.
 - UI rules (components, forms, feedback): [ui.md](ui.md).
 
@@ -183,24 +175,19 @@ export default function DealViewPage({ params }: { params: Promise<{ id: string 
 
 - Public pages (forms, landing pages, embeds) must set a layout other than the default, or visitors are sent to sign in.
 - `ContainerLayout`: centered container with padding, no auth. `FullWidthLayout`: bare full-width wrapper, no auth.
-- Add a named layout with a client `system.layouts_get` listener: `context.layouts.push({ name: 'Acme Kiosk', component: KioskLayout })`. A string that matches no registered layout renders without one. For a page with `ssr: true` the layout must also be registered by a **server** `system.layouts_get` listener, otherwise the page renders in the browser.
+- Add a named layout with a client `system.layouts_get` listener: `context.layouts.push({ name: 'Acme Kiosk', component: KioskLayout })`. A name that matches no registered layout **breaks the page** (React treats the string as an HTML tag), so check the spelling, and don't use a layout from another module unless that module is in `peerDependencies`. For a page with `ssr: true` the layout must also be registered by a **server** `system.layouts_get` listener, otherwise the page renders in the browser.
 
 ## Access by role
 
-- `roles` on a page wraps it in `RoleGuard` (`@dashnex/auth/client`); users without a matching role (inheritance applies) see `AccessDenied`. With the default layout, signed-out visitors are redirected to `/login` first.
+- `roles` on a page wraps it in `RoleGuard` (`@dashnex/auth/client`); users without a matching role (inheritance applies) see `AccessDenied`. With the default layout, signed-out visitors are redirected to `/login` first; with any other layout they see `AccessDenied`, so give pages with `roles` the default layout.
 - This only hides UI. **Data is protected by the API routes' `roles`/guards** — every route the page calls needs its own check ([routes.md](routes.md#roles-and-guards)).
-- Inside a page, show or hide parts with `hasRole(user, 'acme_crm:write')` (`useAuth()` and `hasRole` from `@dashnex/auth/client`) or `<RoleGuard roles="acme_crm:write">`.
+- Inside a page, show or hide parts with `hasRole(user, 'admin')` (`useAuth()` and `hasRole` from `@dashnex/auth/client`) or `<RoleGuard roles="admin">`.
 - Pages and their menu items should require the same roles ([menu.md](menu.md)).
 
 ## Titles and translations
 
 - `title`/`description` are getters over the client `getTranslations` so they follow a live language switch; keys live under `meta.*` (shipped on every page, so other modules' tabs and menus can show them). See [localization.md](localization.md#menu-labels-and-page-titles).
-- Module scope `const t = getTranslations(ns)` is fine in `src/pages/index.tsx` **only when the server never imports it**. If `server.ts` also registers `pages` (see SEO below), create the translator lazily:
-
-  ```ts
-  let _t: ((key: string) => string) | null = null
-  const t = (key: string) => (_t ??= getTranslations('@acme/crm'))(key)
-  ```
+- `const t = getTranslations(ns)` from `@dashnex/core/client` at module scope is safe in the browser and on the server. Read it only inside getters: `title: t('title')` freezes the first language.
 
 ## Navigation
 
@@ -216,7 +203,7 @@ Client events emitted by `AuthPage` (register listeners in `client.ts`). Context
 |---|---|
 | `system.layouts_get` | `{ layouts: LayoutConfig[] }` — register named layouts. |
 | `system.before_page_load` | Resolve a page the router doesn't know (DB-backed content): set `context.page` (an `AuthPage`), `context.params` (a Promise) and `context.module` (your module key, so your catalog loads first). |
-| `system.after_page_load` | Adjust the resolved page; unset `context.page` to answer 404 (e.g. a feature switched off). |
+| `system.after_page_load` | Adjust the resolved page; unset `context.page` to answer 404 (e.g. a feature switched off). Not emitted in the browser for a page a `before_page_load` listener set. |
 
 Keep these listeners fast and in memory; they run on every navigation. `core.before_page_load`/`core.after_page_load` belong to core's bare `Page` component, which the app shell doesn't use.
 
@@ -236,15 +223,15 @@ import { getTranslations } from '@dashnex/core/client'
 import type { Page } from '@dashnex/types'
 import { ProductsPage } from './ProductsPage.js'
 
-const t = getTranslations('products')   // non-hook translator, safe on the server
+const t = getTranslations('products')
 
 export const pages: Page[] = [
-  { path: '/shop', component: ProductsPage, get title() { return t('title') }, ssr: true },
+  { path: '/shop', component: ProductsPage, layout: 'Full Width Layout', get title() { return t('title') }, ssr: true },
 ]
 ```
 
+- `ssr: true` works only with a public layout and no `roles`; otherwise the page renders in the browser (a warning is logged in development).
 - The entry is evaluated on the server: no React hooks, no inline components (import them from their own files), no browser globals at module scope.
-- Read translations only in getters (`get title() { return t('title') }`); an eager `title: t('title')` freezes the first locale.
 - A module without a `./pages` entry is unchanged: its pages render in the browser only.
 
 **App: `src/client.ts`.** The app's own pages are read from `pages: [...]` in `src/client.ts`; the server loads that file on its first page lookup. It must not start with `'use client'` (the build warns and the pages stay browser-only) and must stay a plain config object with no top-level side effects. Do not keep page configs in `src/pages/`: vinext builds a Pages Router from that folder.
@@ -269,18 +256,20 @@ The event runs for every page request: return early for paths you do not own, an
 import { getTranslations, type PageResolveContext } from '@dashnex/core'
 
 { event: 'core.page_resolve', handler: async (ctx: PageResolveContext) => {
-  if (!ctx.path.startsWith('/p/')) return
+  if (ctx.page || ctx.module || !ctx.path.startsWith('/p/')) return   // already claimed, or not ours
   const page = await loadPublishedPage(ctx.path)
   if (!page) return
   const t = await getTranslations('portal')
   const { PortalPage } = await import('./components/PortalPage.js')
   ctx.render = 'server'
   ctx.module = 'portal'
-  ctx.page = { path: ctx.path, title: t('page.title'), component: PortalPage }
+  ctx.page = { path: ctx.path, title: page.title || t('page.title'), layout: 'Full Width Layout', component: PortalPage }
   ctx.props = { page }
-  ctx.metadata = { title: page.title }
+  ctx.metadata = { openGraph: { title: page.title } }
 } }
 ```
+
+**A claimed page must set a public `layout` and no `roles`.** Without `layout` it gets the default signed-in layout, the server hands it to the browser, and the browser doesn't know the path: the visitor sees a 404. To serve such a path to signed-in users, set `render = 'browser'` and resolve the page in a client `system.before_page_load` listener. The component's file must start with `'use client'`. Links to a claimed path from inside the app do one full page load. To see whether a path is still free, check `ctx.page` and `ctx.module`, not `ctx.render`: for an unknown path it can be `null` or `'browser'`.
 
 **The server `AuthPage` (since `@dashnex/system` 1.19.0, application template 1.1.3).** The app's root `src/app/page.tsx` and catch-all `src/app/[...path]/page.tsx` re-export the server component and metadata from `@dashnex/system`; declare `@dashnex/system` `^1.19.0` and follow the template's MIGRATE.md steps from 1.1.2 to 1.1.3:
 
@@ -295,11 +284,13 @@ The system `core.page_resolve` listener (priority `-1000`, runs last) turns `'se
 
 ## SEO metadata and sitemap
 
-Module page content is rendered on the client, so crawlers see only what the server puts in `<head>`. For public pages that need real titles, descriptions or Open Graph tags in the HTML:
+Without `ssr: true` crawlers see only what the server puts in `<head>`. For public pages that need real titles, descriptions or Open Graph tags in the HTML:
 
-- Answer `system.metadata_load` with a **server** listener: context `{ path, metadata? }` (`MetadataLoadContext` from `@dashnex/system`). Set `context.metadata` (Next `Metadata` shape) when `path` is yours and it is still empty. It is emitted only for paths not registered as pages on the server.
-- Or also put `pages` on the **server** `ModuleConfig` (as `@dashnex/oauth2-server` does); then the page's `metadata` (object or async function) and `title`/`description` are used server-side. Page config must then be safe to import on the server (lazy translator, no browser APIs at module scope).
-- App icons: the app's `src/app/icon.ts` re-exports `icon` / `iconSize` / `iconContentType` from `@dashnex/system` (the uploaded App Icon, or the logo, drawn at 32×32). Since `@dashnex/system` 1.21.0 the server entry also exports `appleIcon` / `appleIconSize` / `appleIconContentType`, the same picture at 180×180 for the home-screen icon: `src/app/apple-icon.ts` is `export const dynamic = 'force-dynamic'` plus `export { appleIconContentType as contentType, appleIcon as default, appleIconSize as size } from '@dashnex/system'`. Since `@dashnex/system` 1.21.1 the server never decodes or redraws an upload (a large image runs the worker out of memory): when an admin uploads an icon in Settings → Branding, or opens Settings with an older upload, their browser makes 32×32, 180×180 and 512×512 PNG copies (`/uploads/app-icon-<size>.png`) and records them in the `appIconSizes` option, and the icon routes serve those copies. Until the copies exist, or when the icon was changed another way (External API, MCP), the upload is served as is; do not resize icons on the server in your own routes either. The icons and the Open Graph / Twitter images are sent with `Cache-Control: public, max-age=3600, stale-while-revalidate=86400`, so a new upload shows within the hour.
+- **Registered pages** (module has a `./pages` entry): `title` and `description` are used automatically. Add Open Graph tags, `robots` or a canonical link with `metadata`, an object or an async function. The function gets Next's props, where `params` is `{ path: ['acme', 'crm', …] }`, not your page's named params.
+- **Per-record or database-backed pages**: set `ctx.metadata` in a server `core.page_resolve` listener ([Server-rendered pages](#server-rendered-pages)). It is merged over the page's own metadata and also works for pages that render in the browser.
+- `system.metadata_load` is deprecated; use it only to support `@dashnex/core` before 1.20.0. It is emitted only when nothing else supplied metadata.
+- Missing descriptions and share images fall back to the app's settings.
+- App icons and default share images come from Settings → Branding through `@dashnex/system`; modules don't add their own. Never resize images on the server: a large one runs the worker out of memory.
 - Sitemap (since `@dashnex/types` 1.9.0 / `@dashnex/system` 1.18.0): list fixed public pages in the server config `sitemap: [{ url: '/acme/crm/pricing', lastModified: '2026-12-01' }]` (set `lastModified` only to a real content-change date); add database-backed pages from a server `system.sitemap_get` listener (`{ baseUrl, entries }`, push entries).
 
 ## Admin settings and account tabs
@@ -324,14 +315,16 @@ export function onAdminSettingsGet(context: AdminSettingsGetContext) {
 ## App pages
 
 - An app adds pages the same way in its own `src/client.ts` (`pages: [...]`), translated under namespace `app`; the server reads the same list (see [Server-rendered pages](#server-rendered-pages)).
+- Icons: `src/app/icon.ts` re-exports `icon`, `iconSize`, `iconContentType` from `@dashnex/system`. For the home-screen icon (since `@dashnex/system` 1.21.0) `src/app/apple-icon.ts` is `export const dynamic = 'force-dynamic'` plus `export { appleIconContentType as contentType, appleIcon as default, appleIconSize as size } from '@dashnex/system'`. The picture itself is uploaded in Settings → Branding.
 - Files under `src/app/` are vinext app-router pages; they are not resolved by `AuthPage`, so wrap them in a layout component yourself (`import { ContainerLayout } from '@dashnex/system/client'`). Prefer module-style pages unless you need server rendering.
 
 ## Checklist
 
-- [ ] Paths are literals under `/admin/<namespace>/…` (admin) or `/<namespace>/…`; specific before parameterized
+- [ ] Paths are literals under `/admin/<namespace>/…` (admin) or `/<namespace>/…`; specific before parameterized. A public address outside the namespace is a setting
 - [ ] Components are `'use client'`, unwrap `params` with `use()`, fetch through client services
 - [ ] Page components are imported through `lazyComponent(() => import(...))`, not directly
-- [ ] Public pages set a non-authenticated layout; admin pages set `roles`
+- [ ] The page list is also exported as `./pages`; `[...rest]` is only ever the last segment
+- [ ] Public pages (and every page claimed in `core.page_resolve`) set a public layout by its exact name; admin pages set `roles` and keep the default layout
 - [ ] Every API route the page calls has its own `roles`/guards
 - [ ] `title`/`description` are getters over translations under `meta.*`
 - [ ] Public pages that need SEO provide server metadata and sitemap entries

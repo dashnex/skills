@@ -20,15 +20,15 @@ Every module (and the app itself) has a `dashnex.json` at its root. Bindings go 
 ```json
 {
   "bindings": {
-    "CRM_FILES": { "type": "STORAGE", "description": "Contact attachments" },
-    "CRM_SYNC_QUEUE": { "type": "QUEUE", "description": "Background sync jobs" }
+    "ACME_CRM_FILES": { "type": "STORAGE", "description": "Contact attachments" },
+    "ACME_CRM_SYNC_QUEUE": { "type": "QUEUE", "description": "Background sync jobs" }
   }
 }
 ```
 
 Rules:
 
-- **Binding names are global.** All modules and the app share one namespace. `dashnex build` (and `dashnex bindings`) fails with `Binding "X" is declared by both A and B` on a collision (since `@dashnex/core` 1.9.0). Prefix every name with your module address in UPPER_SNAKE_CASE (`CRM_FILES`, not `FILES`).
+- **Binding names are global.** All modules and the app share one namespace. `dashnex build` (and `dashnex bindings`) fails with `Binding "X" is declared by both A and B` on a collision (since `@dashnex/core` 1.9.0). Prefix every name with your namespace and module address in UPPER_SNAKE_CASE (`ACME_CRM_FILES`, not `FILES`).
 - Always add a `description` — it is shown in `dashnex bindings` and to the business.
 - The platform provisions one resource per binding **per application**. Never hard-code resource IDs; always resolve with `getBinding(name)`.
 - `dashnex.json` is read as JSONC (comments allowed). Ship it in the package `files` list (the module template already does).
@@ -57,7 +57,7 @@ Rules:
 ```ts
 import { getBinding } from '@dashnex/core'
 
-const bucket = (await getBinding('CRM_FILES')) as R2Bucket
+const bucket = (await getBinding('ACME_CRM_FILES')) as R2Bucket
 await bucket.put(`contacts/${contact.id}/avatar.png`, bytes, { httpMetadata: { contentType: 'image/png' } })
 ```
 
@@ -90,10 +90,10 @@ Use the shared database: define Drizzle tables in your module and ship migration
 import { drizzle } from 'drizzle-orm/d1'
 import { getBinding } from '@dashnex/core'
 
-const db = drizzle(await getBinding('CRM_DB'))
+const db = drizzle(await getBinding('ACME_CRM_DB'))
 ```
 
-`dashnex db migrate` / `db execute` / `db export` target `CORE_DB` by default (`db execute [db]` and `db export [db]` take another binding name).
+`dashnex db migrate` only ever migrates `CORE_DB`: nothing creates or updates tables in a separate database, so your module must do it. `db execute [db]` and `db export [db]` take its binding name (default `CORE_DB`).
 
 ## STORAGE
 
@@ -103,7 +103,7 @@ An object bucket with the standard `R2Bucket` API: `put(key, body, opts)`, `get(
 import { getBinding } from '@dashnex/core'
 
 export async function getCrmStorage(): Promise<R2Bucket> {
-  return (await getBinding('CRM_FILES')) as R2Bucket
+  return (await getBinding('ACME_CRM_FILES')) as R2Bucket
 }
 
 const object = await (await getCrmStorage()).get(key)
@@ -122,22 +122,22 @@ Declare a `QUEUE` binding, send with `(await getBinding(name)).send(body)`, and 
 ## OBJECT and AGENT (Durable Objects)
 
 ```json
-{ "bindings": { "CrmPresence": { "type": "OBJECT", "description": "Per-account presence state" } } }
+{ "bindings": { "AcmeCrmPresence": { "type": "OBJECT", "description": "Per-account presence state" } } }
 ```
 
 ```ts
 // src/worker.ts — the exported class name MUST equal the binding name
 import { DurableObject } from 'cloudflare:workers'
 
-export class CrmPresence extends DurableObject {
+export class AcmeCrmPresence extends DurableObject {
   async fetch(request: Request) { /* ... */ return new Response('ok') }
 }
 export default {}
 ```
 
-- `dashnex build` emits `export { CrmPresence } from '<your-package>/worker'` into the generated `src/dashnex/worker.ts`. Your package must expose `./worker` (see [queues.md](queues.md#build-setup-for-the-worker-entry)).
-- **Environment-specific class names (since `@dashnex/core` 1.13.1).** Outside the live environment the build exports the class under an environment suffix — `APPLICATION_ENV=qa` gives `export { CrmPresence as CrmPresence_qa } from '<your-package>/worker'` — and the deploy uses the same class name, so a QA app and a live app with the same address never share or clash over Durable Object (realtime, agent) state. Live (or unset `APPLICATION_ENV`) keeps plain names. The binding name stays `CrmPresence`: keep exporting the class under the binding name and never write the suffixed name in code. `APPLICATION_ENV` must be lowercase letters/digits, otherwise `dashnex build` stops with `APPLICATION_ENV "…" cannot suffix a Durable Object class name`.
-- Get the namespace with `await getBinding('CrmPresence')`, then `ns.get(ns.idFromName(key))`.
+- `dashnex build` emits `export { AcmeCrmPresence } from '<your-package>/worker'` into the generated `src/dashnex/worker.ts`. Your package must expose `./worker` (see [queues.md](queues.md#build-setup-for-the-worker-entry)).
+- **Environment-specific class names (since `@dashnex/core` 1.13.1).** Outside the live environment the build exports the class under an environment suffix — `APPLICATION_ENV=qa` gives `export { AcmeCrmPresence as AcmeCrmPresence_qa } from '<your-package>/worker'` — and the deploy uses the same class name, so a QA app and a live app with the same address never share or clash over Durable Object (realtime, agent) state. Live (or unset `APPLICATION_ENV`) keeps plain names. The binding name stays `AcmeCrmPresence`: keep exporting the class under the binding name and never write the suffixed name in code. `APPLICATION_ENV` must be lowercase letters/digits, otherwise `dashnex build` stops with `APPLICATION_ENV "…" cannot suffix a Durable Object class name`.
+- Get the namespace with `await getBinding('AcmeCrmPresence')`, then `ns.get(ns.idFromName(key))`.
 - `ObjectBinding` also accepts migration flags: `delete`, `rename`, `fromClass`, `transfer` (for renaming or removing a class later). Never rename or delete a class without them — stored state is lost.
 - `AGENT` works the same way for AI agents; see [ai.md](ai.md).
 
@@ -240,8 +240,8 @@ Option keys are global across all modules. Prefix with your module address in ca
 ## Environment variables and secrets
 
 - Read env vars and secrets server-side with `const env = await getEnv()` (`@dashnex/core`), then `env.MY_VAR`.
-- A module lists the env names it needs in `dashnex.json` → `env: ["CRM_PROVIDER_URL"]` (see [module-config.md](module-config.md)).
-- Set secrets with the CLI (stored on the deployed worker, never in git): `dashnex secrets set CRM_PROVIDER_KEY <value>`; list with `dashnex secrets list`. A few names are reserved for DashNex connectors and are refused. See [cli.md](cli.md#secrets).
+- A module lists the env names it needs in `dashnex.json` → `env: ["ACME_CRM_PROVIDER_URL"]` (see [module-config.md](module-config.md)).
+- Set secrets with the CLI (stored on the deployed worker, never in git): `dashnex secrets set ACME_CRM_PROVIDER_KEY <value>`; list with `dashnex secrets list`. A few names are reserved for DashNex connectors and are refused. See [cli.md](cli.md#secrets).
 - Prefer `serverOnly` options for per-business secrets the admin enters in a settings page; use worker secrets for values the developer controls.
 - Never put secrets in `NEXT_PUBLIC_*` variables — those are bundled into the browser.
 - The app's `.env` is generated by the platform (`dashnex app pull`); don't edit it. Local overrides go in `.env.local` (gitignored).

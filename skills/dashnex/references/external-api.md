@@ -29,16 +29,18 @@ Flow for each request whose path starts with `/api/v1` (`core.request` listener,
 2. Match the route. None → `404 {"message":"Not Found"}`; another method matches → `405`.
 3. `ApiKeyAuthGuard`: validate the Bearer key (exists, inside its valid-from/valid-until dates, owner still exists). Fail → `401 {"message":"Missing or invalid API key"}`. On success `context.apiKey` = the key record and `context.user` = the key's owner.
 4. `ApiKeyRolesGuard`: when the route has `roles`, the **key's** roles must satisfy one of them (with inheritance). Fail → `403 {"message":"Insufficient permissions"}`.
-5. The route's own `guards`, in order. Any `false` → `403 {"message":"Forbidden"}`.
+5. The route's own `guards`, in order. Any `false` → `403 {"message":"Forbidden"}`, even when the guard set its own `context.response`: `RateLimitGuard`'s 429 becomes a 403. Limit in the handler instead ([Rules](#handlers-errors-and-responses)).
 6. Call `handler(request, params, context)` and serialize the result (see Handlers).
 
-Every route, including `GET /api/v1/docs.json`, needs a valid key. A route with no `roles` is callable by any valid key.
+Every route, including `GET /api/v1/docs.json`, needs a valid key. A route with no `roles` is callable by any valid key, including one a member made for themselves.
+
+**For servers only.** The API sends no CORS headers, so a page on another site can't call it, and a key must never be put in browser code.
 
 Because routes are collected once per isolate, the `api.routes_get` listener must push the same routes every time: never branch on the request, the user or settings.
 
 ## API keys and roles
 
-Keys are created in the app (admins: Settings › API; other users: the account's API Keys tab, shown only when some endpoint is callable with self-service roles), or through `POST /api/v1/keys`. Stored as SHA-256 hashes; the raw key is shown once.
+Keys are created in the app (owners and admins: Settings › API; other users: the account's API Keys tab, shown only when some endpoint is callable with self-service roles), or through `POST /api/v1/keys`. Stored as SHA-256 hashes; the raw key is shown once.
 
 - Each key carries its own list of roles, chosen at creation. Route `roles` are checked against the **key's** roles, not the owner's.
 - Admins can put any non-tier role on a key. Non-admin users can only put roles that inherit `user:read` or `user:write`.
@@ -63,78 +65,90 @@ export default {
 // src/listeners/api.routes-get.ts
 import type { ApiRoutesGetContext } from '@dashnex/types'
 import { z } from 'zod'
-import { bookingSchema, createBookingSchema, updateBookingSchema } from '../schemas/booking.schema.js'
-import { listBookings, getBooking, createBooking, updateBooking, cancelBooking } from '../api/bookings.js'
+import { createDeal, deleteDeal, getDeal, listDeals, updateDeal } from '../api/deals.js'
+import { dealResponseSchema, dealSchema, dealUpdateSchema } from '../schemas/deal.schema.js'
 
 const errorSchema = z.object({ message: z.string() })
-const tag = 'Acme Bookings'
+const tag = 'Acme CRM deals'
 
 export async function onApiRoutesGet(context: ApiRoutesGetContext): Promise<void> {
-  context.routes.push({
-    path: '/acme/bookings',
-    methods: ['GET'],
-    roles: ['acme:read'],
-    handler: listBookings,
-    summary: 'List bookings',
-    description: 'Returns bookings, newest first. Paginate with page and perPage.',
-    tag,
-    parameters: [
-      { name: 'page', in: 'query', description: 'Page number, from 1' },
-      { name: 'perPage', in: 'query', description: 'Items per page, max 100' },
-      { name: 'status', in: 'query', description: 'confirmed | cancelled' },
-    ],
-    responses: { 200: z.object({ items: z.array(bookingSchema), total: z.number() }) },
-  })
-
-  context.routes.push({
-    path: '/acme/bookings/:id',
-    methods: ['GET'],
-    roles: ['acme:read'],
-    handler: getBooking,
-    summary: 'Get booking',
-    tag,
-    parameters: [{ name: 'id', in: 'path', required: true, description: 'Booking id' }],
-    responses: { 200: bookingSchema, 404: errorSchema },
-  })
-
-  context.routes.push({
-    path: '/acme/bookings',
-    methods: ['POST'],
-    roles: ['acme:write'],
-    handler: createBooking,
-    summary: 'Create booking',
-    tag,
-    requestBody: createBookingSchema,
-    responses: { 200: bookingSchema, 422: errorSchema },
-  })
-
-  context.routes.push({
-    path: '/acme/bookings/:id',
-    methods: ['PATCH'],
-    roles: ['acme:write'],
-    handler: updateBooking,
-    summary: 'Update booking',
-    tag,
-    requestBody: updateBookingSchema,
-    responses: { 200: bookingSchema, 404: errorSchema },
-  })
-
-  context.routes.push({
-    path: '/acme/bookings/:id/cancel',
-    methods: ['POST'],
-    roles: ['acme:write'],
-    handler: cancelBooking,
-    summary: 'Cancel booking',
-    description: 'Cancels the booking and emails the customer.',
-    tag,
-    responses: { 200: bookingSchema, 404: errorSchema },
-  })
+  context.routes.push(
+    {
+      path: '/acme/crm/deals',
+      methods: ['GET'],
+      roles: ['acme_crm:read'],
+      handler: listDeals,
+      summary: 'List deals',
+      description: 'Newest first.',
+      tag,
+      parameters: [
+        { name: 'page', in: 'query', description: 'Page number, from 1' },
+        { name: 'perPage', in: 'query', description: 'Items per page, default 50, max 100' },
+        { name: 'stage', in: 'query', description: 'new | won | lost' },
+      ],
+      responses: { 200: z.object({ deals: z.array(dealResponseSchema), total: z.number() }), 422: errorSchema },
+    },
+    {
+      path: '/acme/crm/deals',
+      methods: ['POST'],
+      roles: ['acme_crm:write'],
+      handler: createDeal,
+      summary: 'Create deal',
+      description: 'Only contactId and title are required.',
+      tag,
+      requestBody: dealSchema,
+      responses: { 201: dealResponseSchema, 422: errorSchema },
+    },
+    {
+      path: '/acme/crm/deals/:id',                 // the id parameter is documented automatically
+      methods: ['GET'],
+      roles: ['acme_crm:read'],
+      handler: getDeal,
+      summary: 'Get deal',
+      tag,
+      responses: { 200: dealResponseSchema, 404: errorSchema },
+    },
+    {
+      path: '/acme/crm/deals/:id',
+      methods: ['PATCH'],
+      roles: ['acme_crm:write'],
+      handler: updateDeal,
+      summary: 'Update deal',
+      tag,
+      requestBody: dealUpdateSchema,
+      responses: { 200: dealResponseSchema, 404: errorSchema, 422: errorSchema },
+    },
+    {
+      path: '/acme/crm/deals/:id',
+      methods: ['DELETE'],
+      roles: ['acme_crm:write'],
+      handler: deleteDeal,
+      summary: 'Delete deal',
+      tag,
+      responses: { 200: z.object({ deleted: z.string() }), 404: errorSchema },
+    },
+  )
 }
+```
+
+The routes extend the deals feature of [best-practices.md](best-practices.md). Add the public shape next to its other schemas:
+
+```ts
+// src/schemas/deal.schema.ts (added)
+export const dealResponseSchema = z.object({
+  id: z.string(),
+  contactId: z.string(),
+  title: z.string(),
+  stage,
+  amountCents: z.number().int(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+})
 ```
 
 Conventions:
 
-- `path` is relative to `/api/v1` and starts with `/<namespace>/` (package scope without `@`; first-party modules use their key: `/contacts/...`, `/emails/...`). Served at `/api/v1/acme/bookings`. Paths are global across all modules: the same method + path registered twice silently replaces the other one.
+- `path` is relative to `/api/v1` and starts with `/<namespace>/<address>/` (`/acme/crm/deals` for `@acme/crm`; first-party modules use their key: `/contacts/...`, `/emails/...`). Served at `/api/v1/acme/crm/deals`. Paths are global across all modules: the same method + path registered twice silently replaces the other one. A last `:id` also swallows further parts: `DELETE /deals/42/notes` arrives with the id `42/notes`, so load the record first, as below.
 - REST shape: plural resources, `:id` params, `GET` list/get, `POST` create, `PATCH` update, `DELETE` delete, `POST /:id/<verb>` for actions (`/cancel`, `/send`, `/sync`). Exact paths win over `:param` paths regardless of order.
 - Offer delete only where the admin UI offers it.
 - Put the routes in `listeners/api.routes-get.ts`, handlers in `src/api/<resource>.ts`, Zod schemas in `src/schemas/`.
@@ -153,55 +167,68 @@ Conventions:
 | `summary` | `string` | One line, English; OpenAPI summary and Settings list |
 | `description` | `string` | Longer OpenAPI text; mention side effects |
 | `tag` | `string` | OpenAPI group; one per module/resource |
-| `parameters` | `OpenApiParameter[]` | `{ name, in: 'query' \| 'path' \| 'header', required?, description? }`. Documented as strings; path params are added automatically |
-| `requestBody` | `ZodType` | Documented for POST/PUT/PATCH only. **Not validated for you** |
+| `parameters` | `OpenApiParameter[]` | `{ name, in: 'query' \| 'path' \| 'header', required?, description? }`. Documented as strings; never list path params: they are added automatically and would appear twice |
+| `requestBody` | `ZodType` | Documented for POST/PUT/PATCH only. **Not validated for you.** Fields with a default are shown as required: say in `description` which ones are optional |
 | `responses` | `Record<number, ZodType>` | Documented per status; 401/403 are added automatically |
 | `responseContentType` | `string` | Content type of the 200 response (default `application/json`), e.g. `text/csv` |
 
-Schemas are converted with `z.toJSONSchema` (Zod 4). Use `.describe()` on fields to document them.
+Schemas are converted with `z.toJSONSchema` (Zod 4). Use `.describe()` on fields to document them. A schema with `z.date()`, `.transform()` or `z.stringbool()` can't be converted and shows as an empty object: use `z.iso.datetime()` or `z.iso.date()`.
 
 ## Handlers, errors and responses
 
 Style Guide § External API endpoints: handlers are thin, like route handlers: parse the request, call the service, return the result.
 
 ```ts
-// src/api/bookings.ts
-import { HttpError } from '@dashnex/core'
-import type { ApiAuthContext } from '@dashnex/types'
-import { getBookings } from '../services/booking.service.js'
-import { createBookingSchema, listBookingsQuerySchema } from '../schemas/booking.schema.js'
+// src/api/deals.ts
+import type { Deal } from '../models/deal.model.js'
+import type { DealInput, DealUpdate } from '../schemas/deal.schema.js'
+import { getDeals } from '../services/deal.service.js'
 
-export async function listBookings(request: Request) {
-  const query = listBookingsQuerySchema.parse(Object.fromEntries(new URL(request.url).searchParams))
-  const service = await getBookings()
+// Only the documented fields: a column added later isn't published by accident
+const toPublic = ({ id, contactId, title, stage, amountCents, createdAt, updatedAt }: Deal) =>
+  ({ id, contactId, title, stage, amountCents, createdAt, updatedAt })
 
-  return service.list(query)
+export async function listDeals(request: Request) {
+  const service = await getDeals()
+  const { deals, total } = await service.filterDeals(Object.fromEntries(new URL(request.url).searchParams))
+
+  return { deals: deals.map(toPublic), total }
 }
 
-export async function getBooking(_request: Request, { id }: { id: string }) {
-  const service = await getBookings()
-  const booking = await service.getById(id)
-
-  if (!booking) {
-    throw new HttpError('Booking not found', 404)
-  }
-
-  return service.toPublic(booking)
+export async function getDeal(_request: Request, { id }: { id: string }) {
+  return toPublic(await (await getDeals()).getDealById(id))       // throws HttpError 404
 }
 
-export async function createBooking(request: Request, _params: unknown, context?: ApiAuthContext) {
-  const input = createBookingSchema.parse(await request.json())
-  const service = await getBookings()
+export async function createDeal(request: Request) {
+  const body = (await request.json()) as DealInput                // the service validates it
+  const deal = await (await getDeals()).createDeal(body)
 
-  return service.create(input, { createdBy: context?.user?.id })
+  return Response.json(toPublic(deal), { status: 201 })
+}
+
+export async function updateDeal(request: Request, { id }: { id: string }) {
+  const body = (await request.json()) as DealUpdate
+  const service = await getDeals()
+
+  return toPublic(await service.updateDeal(await service.getDealById(id), body))
+}
+
+export async function deleteDeal(_request: Request, { id }: { id: string }) {
+  const service = await getDeals()
+  await service.deleteDeal(await service.getDealById(id))
+
+  return { deleted: id }                                          // never return nothing
 }
 ```
+
+**Don't reuse the handlers of your app's routes.** The two kinds answer differently: here nothing unwraps `{ data }` or `{ data, status: 201 }`, returning nothing is an error, and duplicates aren't turned into 409.
 
 How the result becomes a response:
 
 | Handler does | Response |
 |--------------|----------|
-| Returns a plain value | `200`, JSON body = the value |
+| Returns a plain value, `null` included | `200`, JSON body = the value |
+| Returns nothing (`undefined`) | **`500`**, although the work was done |
 | Returns a `Response` | Sent as is (files, CSV, custom status) |
 | Returns `{ success: false, ... }` or `{ error, status: 4xx/5xx }` | That status (default 400), JSON body = the value |
 | Throws `HttpError(message, status)` (`@dashnex/core`) | `status`, `{"message": ...}` |
@@ -211,12 +238,14 @@ How the result becomes a response:
 
 Rules:
 
-- Always `schema.parse()` the body and query with Zod; `requestBody` only documents.
-- Return the resource itself (no `{ success, data }` envelope) and throw `HttpError` for 404/409/422 so integrations get real status codes.
+- The service parses the body and query with Zod, as for app routes; `requestBody` only documents.
+- Return the resource itself (no `{ success, data }` envelope) and throw `HttpError` for 404/409/422 so integrations get real status codes. A duplicate row answers 500 here: in the service, insert with `onConflictDoNothing()` and throw `HttpError(…, 409)` when nothing was inserted ([database.md](database.md)).
 - Return the same public shape the `responses` schemas document; never return internal columns, hashes or secrets.
-- `context.user` is the key's owner. Use it for audit fields, and to scope data when the route is meant for self-service keys (roles inheriting `user:read`/`user:write`).
+- `context` is the third argument, typed `context?: Context`; read it as `context as ApiAuthContext` (both from `@dashnex/types`).
+- `context.user` is the key's owner, with the whole database row (password hash included): never return it. Use it for audit fields, and to scope data when the route is meant for self-service keys (roles inheriting `user:read`/`user:write`).
 - No database queries or business logic in the handler (it calls services), no `fetch` to third parties.
 - Paginate every list (`page`/`perPage` or `limit`/`offset`, with a max).
+- The API has no rate limit. Limit work that costs money or sends something with `consumeRateLimit`, keyed by `context.apiKey.id`, and throw `HttpError(…, 429)` ([abuse-protection.md](abuse-protection.md)).
 - Use `context.waitUntil(...)` / `waitUntil` from `@dashnex/core` (since 1.11.0) for follow-up work (webhooks, stats) after the response; see [best-practices.md](best-practices.md).
 
 ## Roles in dashnex.json
@@ -226,15 +255,15 @@ Declare the roles the routes use in the module's `dashnex.json`. `write` inherit
 ```json
 {
   "roles": {
-    "acme:write": ["acme:read"],
-    "acme:read": []
+    "acme_crm:write": ["acme_crm:read"],
+    "acme_crm:read": []
   }
 }
 ```
 
-- Name roles `<namespace>:read` / `<namespace>:write`; add narrower ones only when owners need them (`acme:bookings:cancel`).
+- Name roles `<namespace>_<address>:read` / `<namespace>_<address>:write`; add narrower ones only when owners need them (`acme_crm:export`).
 - These roles appear in the key creation dialog for admins.
-- For endpoints regular members may call with their own keys, define a role that inherits a self-service tier, e.g. `"acme:my:read": ["user:read"]`, and scope the handler to `context.user`.
+- For endpoints regular members may call with their own keys, define a role that inherits a self-service tier, e.g. `"acme_crm:my:read": ["user:read"]`, and scope the handler to `context.user`. Never let a role inherit `admin` or `user`.
 
 ## OpenAPI and the Settings › API list
 
@@ -243,10 +272,10 @@ Declare the roles the routes use in the module's `dashnex.json`. `write` inherit
 
 ```ts
 const i18n = (summary: string, tag: string) => ({
-  i18n: { namespace: '@acme/bookings', summary: `api.${summary}`, tag: `api.tags.${tag}` },
+  i18n: { namespace: '@acme/crm', summary: `api.${summary}`, tag: `api.tags.${tag}` },
 })
 
-context.routes.push({ path: '/acme/bookings', methods: ['GET'], /* ... */, ...i18n('listBookings', 'bookings') })
+context.routes.push({ path: '/acme/crm/deals', methods: ['GET'], handler: listDeals, ...i18n('listDeals', 'deals') })
 ```
 
 `namespace` is the module's translation namespace (full package name for non-`@dashnex` modules); see [localization.md](localization.md).
@@ -260,9 +289,9 @@ KEY=...            # raw key shown once at creation
 BASE=$APP_URL/api/v1
 
 curl -s $BASE/docs.json -H "Authorization: Bearer $KEY" | jq '.paths | keys'
-curl -s $BASE/acme/bookings -H "Authorization: Bearer $KEY"
-curl -s -X POST $BASE/acme/bookings -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
-  -d '{"serviceId":"svc_1","startsAt":"2026-12-20T10:00:00Z"}'
+curl -s $BASE/acme/crm/deals -H "Authorization: Bearer $KEY"
+curl -s -X POST $BASE/acme/crm/deals -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
+  -d '{"contactId":"<contact id>","title":"Renewal"}'
 ```
 
 Also check: no key → 401, a key without the role → 403, bad body → 422, unknown id → 404. In unit tests, call the listener with `{ routes: [] }` and assert paths/roles, and call handlers directly with a `Request` and mocked services.
@@ -270,10 +299,11 @@ Also check: no key → 401, a key without the role → 403, bad body → 422, un
 ## Checklist
 
 - [ ] Listener registered for `api.routes_get`; pushes the same routes on every call.
-- [ ] Every path starts with `/<namespace>/`; REST naming; actions as `POST /:id/<verb>`.
-- [ ] Every route has `roles` from the module's `dashnex.json` (`<namespace>:read` / `:write`), never tier roles.
+- [ ] Every path starts with `/<namespace>/<address>/`; REST naming; actions as `POST /:id/<verb>`.
+- [ ] Every route has `roles` from the module's `dashnex.json` (`<namespace>_<address>:read` / `:write`), never tier roles.
 - [ ] `summary`, `tag`, Zod `requestBody` and `responses` on every route.
-- [ ] Handlers Zod-parse input, call services, throw `HttpError` for expected failures, return documented shapes.
+- [ ] Handlers call services (which Zod-parse input), throw `HttpError` for expected failures, return documented shapes, and always return something.
+- [ ] Handlers aren't shared with app routes; costly ones have a rate limit.
 - [ ] No secrets or internal fields in responses; lists paginated.
 - [ ] README lists the endpoints and required roles.
 

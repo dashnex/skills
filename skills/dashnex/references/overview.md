@@ -1,6 +1,6 @@
 # DashNex Overview
 
-What DashNex apps and modules are, how a request flows through them, where files live, which platform modules exist and how to import them. Read first when you are new to a DashNex project, then follow the links to the topic references.
+What DashNex apps and modules are, how a request flows through them, where files live, which platform modules exist and how to import them. Read first when you are new to a DashNex project, then open the reference for your task ([Where code goes](#where-code-goes)).
 
 ## Contents
 
@@ -14,7 +14,7 @@ What DashNex apps and modules are, how a request flows through them, where files
 - [Tech stack](#tech-stack)
 - [Coding conventions](#coding-conventions)
 - [Everyday commands](#everyday-commands)
-- [Where to read next](#where-to-read-next)
+- [Where code goes](#where-code-goes)
 
 ## Glossary
 
@@ -24,12 +24,12 @@ What DashNex apps and modules are, how a request flows through them, where files
 | **Module** | An npm package with a `dashnex.json` file at its root. It contributes pages, API routes, menu items, widgets, event listeners, translations, database models and migrations, CLI commands, MCP tools, External API endpoints, schedules and queue handlers. Modules are isolated, upgradable and built by different teams without conflicts. |
 | **Platform module** | A module published by DashNex under the `@dashnex` scope (see [Platform modules](#platform-modules)). |
 | **Marketplace module** | A module built by a developer under their own namespace (`@acme/crm`), reviewed by DashNex and installed by businesses from the App Marketplace. Created with `dashnex module init`, submitted with `dashnex module submit`. |
-| **Business** | The DashNex customer that owns an app. Its users sign in to the app with roles `owner`, `admin`, `user` (and anonymous `guest`). |
+| **Business** | The DashNex customer that owns an app. Its users sign in to the app with roles `owner`, `admin`, `user` (and anonymous `guest`); modules add their own roles, such as `contacts:read`. |
 | **Registry** | Modules are published to the DashNex npm registry `https://npm.dashnex.com` and installed as regular dependencies. |
 | **Module key** | The name a module is registered under in the app: `@dashnex/contacts` → `contacts`, any other scope → the full package name (`@acme/crm`), the app's own entries → `app`. It is also the translation namespace. |
-| **ModuleConfig** | The default export of a module's `server.ts` and `client.ts` (type from `@dashnex/types`): routes, pages, listeners, menu, widgets, locales, bindings, env, schedules. |
+| **ModuleConfig** | The default export of a module's `server.ts` and `client.ts` (type from `@dashnex/types`): `routes`, `listeners`, `locales`, `roles`, `env`, `bindings`, `schedules`, `sitemap` on the server; `pages`, `listeners`, `locales` on the client. |
 | **Event / listener** | Modules talk through a shared event bus (`getEvents()`): an event carries a mutable context object, listeners registered in `ModuleConfig.listeners` read or change it, higher `priority` first. |
-| **Binding** | A runtime resource a module declares in `dashnex.json` (`DB`, `STORAGE`, `QUEUE`, `AI`, `RAG`, `AGENT`, `OBJECT`, `WORKER`) and reads with `getBinding(name)`. The shared database is `CORE_DB` (`getDatabase()`). |
+| **Binding** | A runtime resource a module declares in `dashnex.json` (`STORAGE`, `QUEUE`, `AI`, `RAG`, `BROWSER`, `AGENT`, `OBJECT`, …; full list in [bindings.md](bindings.md)) and reads with `getBinding(name)`. The shared database is `CORE_DB` (`getDatabase()`). |
 | **minAppVersion** | `package.json` → `"dashnex": { "minAppVersion" }`: the oldest app template version the module works with. See [module-config.md](module-config.md). |
 
 ## Architecture
@@ -45,12 +45,16 @@ Browser ──► worker (src/dashnex/worker.ts, generated)
                     src/app/[...path]/page.tsx → AuthPage (@dashnex/system) → module page for the path
                     src/app/api/[...path]/route.ts → handleRequest (@dashnex/core)
 
-scheduled (cron) ─► each module's `./worker` export `scheduled(event, env, ctx)`
-queue batch      ─► the module that owns the queue
+scheduled (cron) ─► the named export `scheduled(event, env, ctx)` of each module's `./worker` entry
+queue batch      ─► `queue(batch, env, ctx)` on the default export of the owning module's `./worker` entry
 ```
 
 - `@dashnex/core` holds the module registry (built at `dashnex build` time), the router for API routes and pages, the event bus, menu and widget aggregation, the mailer, database and binding access, i18n and realtime.
-- Each module ships two entries: the server entry (`"."` → `dist/server.js`: routes, server listeners, services, models) and the client entry (`"./client"` → `dist/client.js`: pages, menu listeners, components). An optional `"./worker"` entry exports `scheduled` / `queue` handlers.
+- A module's `package.json` `exports` are its entries:
+  - `"."` → `dist/server.js`: routes, server listeners, and the services other modules import.
+  - `"./client"` → `dist/client.js`: pages, client listeners, components. **Required even without UI**: the app imports it for every module, so a missing one breaks the build.
+  - `"./pages"` → `dist/pages/index.js`: the same `pages` array the client entry uses, imported by the server so it can list paths and render `ssr: true` pages. The module template includes it.
+  - `"./worker"` (only with schedules, queues, or `OBJECT` / `AGENT` bindings): `export async function scheduled(…)`, `export default { queue }`, and the Durable Object classes.
 - Modules depend on each other through imports of exported services (`import { getContacts } from '@dashnex/contacts'`) and through events. They share one database; every module owns its own tables.
 - Any package with a `dashnex.json` at its root is discovered as a module (since `@dashnex/core` 1.7.0); modules outside `@dashnex` are keyed by their full package name (since 1.8.5).
 - Request lifecycle details: [best-practices.md](best-practices.md#request-lifecycle). Routes: [routes.md](routes.md). Pages: [pages.md](pages.md).
@@ -64,7 +68,7 @@ queue batch      ─► the module that owns the queue
 | `client.tsx` | Imports every module's `./client` entry, builds the client `ModuleRegistry`, instantiates `DashnexCore` |
 | `server.ts` | Imports every module's server entry, builds the server `ModuleRegistry` (including `app`), registers the page manifest |
 | `worker.ts` | Worker entry: routes requests to the DashNex router or vinext, dispatches `scheduled` (cron) and `queue` handlers to modules, re-exports Durable Object classes (suffixed `_<env>` outside live since core 1.13.1) |
-| `pages.ts` | Page manifest: path → owning module (used to scope server-rendered translations) |
+| `pages.ts` | Page sources: each module's page paths plus its `./pages` entry. The server uses them to find the module that owns a path, render `ssr: true` pages, scope translations and answer 404 |
 | `dashnex.css` | Tailwind `@source` directives for all modules + their CSS imports |
 
 Run `dashnex build` again after installing, removing or linking a module, or after changing a module's `dashnex.json`.
@@ -77,11 +81,13 @@ my-app/
 ├── .env                      # managed by DashNex — do not edit (gitignored)
 ├── .npmrc                    # registry + token, written by DashNex (deploy, then app pull) — never commit
 ├── .agents/skills/, .claude/skills/   # agent skills (this documentation)
-├── dashnex.json              # app-level config (bindings, env); can be {}
+├── AGENTS.md, CLAUDE.md      # app notes for agents
+├── MIGRATE.md                # steps to move the app to a newer template version
+├── dashnex.json              # app-level config (bindings, env, schedules); can be {}
 ├── package.json              # dependencies (@dashnex/* from npm.dashnex.com), postinstall runs dashnex build
 ├── next.config.mjs           # vinext config (re-exports @dashnex/system's)
 ├── vite.config.ts            # Vite config
-├── wrangler.jsonc            # worker runtime config (bindings, vars, crons)
+├── wrangler.jsonc            # local runtime config written by `dashnex app pull` — do not edit; declare bindings in dashnex.json
 ├── tsconfig.json
 ├── postcss.config.mjs, tailwind.config.cjs   # Tailwind v4
 ├── prettier.config.mjs       # no semicolons, single quotes, 120 columns
@@ -107,24 +113,28 @@ my-app/
 
 ## Module project structure
 
-`dashnex module init @<namespace>/<address>` creates `packages/<address>/` in the app from the module template and links it:
+`dashnex module init @<namespace>/<address>` (run in the app's root) creates `packages/<address>/` from the module template and adds `"@<namespace>/<address>": "link:packages/<address>"` to the app's `package.json`. Then run `dashnex install`. Folders marked `+` are not in the template; create them when you need them:
 
 ```
 packages/<address>/
-├── package.json        # name @<namespace>/<address>, "dashnex": { "minAppVersion" }, exports ".", "./client"
+├── package.json        # name @<namespace>/<address>, "dashnex": { "minAppVersion" }, exports ".", "./client", "./pages"
 ├── dashnex.json        # bindings, env ({} if none)
-├── AGENTS.md           # module docs for agents (CLAUDE.md is generated from it at build)
+├── AGENTS.md           # module docs for agents; keep CLAUDE.md identical to it
 ├── README.md           # what the module does — for businesses and developers
 ├── vite.config.ts, tsconfig.json, vitest.config.ts
-├── migrations/
-├── public/
+├── migrations/         # + NNN_name.ts or .sql
+├── public/             # static files, copied into the app
 ├── tests/
 └── src/
     ├── server.ts, client.ts
-    ├── routes/, services/, models/, schemas/, listeners/, pages/, components/
+    ├── routes/index.ts, pages/index.tsx, listeners/, models/
+    ├── services/, schemas/, components/   # +
+    ├── worker.ts       # + schedules, queue consumers, Durable Objects
     ├── commands/index.ts
     └── locales/en.json, es.json, es-419.json, pt.json
 ```
+
+The template's sample paths (`/<address>/page`) are placeholders: move pages under `/admin/<namespace>/…` or `/<namespace>/…` and routes under `/api/<namespace>/…` ([pages.md](pages.md#paths-and-matching), [routes.md](routes.md#paths)).
 
 Full layout and per-folder rules: [best-practices.md](best-practices.md#module-file-structure). Package fields: [module-config.md](module-config.md). Lifecycle from reservation to release: [../../dashnex-module/references/lifecycle.md](../../dashnex-module/references/lifecycle.md).
 
@@ -169,6 +179,7 @@ Packages published under `@dashnex`. Each one's `README.md` (in `node_modules/@d
 | `@dashnex/analytics` | Send business and product events (charges, usage) to the DashNex Events API from server or browser |
 | `@dashnex/tracking` | First-party traffic and conversion tracking, funnel report, server-side forwarding to GA4, Meta, TikTok, X |
 | `@dashnex/twilio` | Twilio Verify settings and the SMS two-factor provider |
+| `@dashnex/changelog` | Public changelog page: updates by topic, draft / approve / publish, MCP tools and External API |
 | `@dashnex/sentry` | Sentry error tracking for client and worker |
 | `@dashnex/dev` | For module developers: records marketplace installs, renewals, refunds and uninstalls of your modules in Contacts and emits `dev.*` events |
 | `@dashnex/example` | Example module showing the module patterns |
@@ -177,7 +188,7 @@ Which modules an app has depends on what the business installed: check the app's
 
 ## Import patterns
 
-Server code imports the package root; browser code imports `/client`. Never import a server entry from a client component.
+Server code imports the package root; browser code imports `/client`. Never import a server entry from client code (pages, components, client listeners): it pulls server code into the browser bundle. Many names exist in both entries (`getEvents`, `getTranslations`, `hasRole`, `HttpError`); pick the one for where the code runs. Imports with only types (`import type`) are safe from either.
 
 ```ts
 // Server (routes, services, listeners, models)
@@ -188,10 +199,10 @@ import { getContacts, type Contact } from '@dashnex/contacts'
 import type { ModuleConfig, AuthRoute, AuthContext } from '@dashnex/types'
 
 // Client (pages, components, client listeners)
-import { Page, getMenu, getEvents, useTranslations } from '@dashnex/core/client'
-import { AuthProvider, useAuth, RoleGuard, getGlobalAuthFetch } from '@dashnex/auth/client'
-import { Upload, Editor, ComingSoon, AuthPage } from '@dashnex/system/client'
-import { Button, Input, Dialog, SidebarLayout, Table, HomeIcon, UserIcon } from '@dashnex/ui/client'
+import { getEvents, getTranslations, lazyComponent, lazyListener, useTranslations } from '@dashnex/core/client'
+import { useAuth, hasRole, RoleGuard, getGlobalAuthFetch } from '@dashnex/auth/client'
+import { ContainerLayout, FullWidthLayout, Upload, Editor } from '@dashnex/system/client'
+import { Button, Input, Dialog, Table, HomeIcon, UserIcon } from '@dashnex/ui/client'
 ```
 
 ## Tech stack
@@ -215,12 +226,12 @@ import { Button, Input, Dialog, SidebarLayout, Table, HomeIcon, UserIcon } from 
 ## Coding conventions
 
 - Follow the [Style Guide](style-guide.md) and [Best Practices](best-practices.md).
-- Style with Tailwind classes and `@dashnex/ui/client` components only — no custom CSS files; match the structure of existing pages.
+- Style with Tailwind classes and prefer `@dashnex/ui/client` components; avoid custom CSS files and match the structure of existing pages ([ui.md](ui.md)).
 - App code: no semicolons, single quotes, 120-column lines (`prettier.config.mjs`).
-- Validate input with Zod in services; generate IDs with cuid2; define tables with Drizzle.
+- Validate input with Zod in services, not in route handlers; generate IDs with cuid2; define tables with Drizzle.
 - Pass entity objects to functions, not IDs (`broadcast`, not `broadcastId`).
-- API responses are `{ success, data?, error? }` — produced by the framework from plain return values.
-- Role hierarchy: `owner` > `admin` > `user` > `guest`.
+- Return a plain object from a handler; the framework sends `{ success, data?, error? }`. Throw `HttpError` for expected errors.
+- Role hierarchy: `owner` > `admin` > `user` > `guest`; a higher role passes checks for the lower ones.
 - Add `'use client'` to page components and other client components.
 - Name event handlers with the `on` prefix (`onMenuGet`).
 - User-facing text goes through translations, on the server too: API errors, emails and notices from routes, listeners, cron and queues use `getTranslations` from `@dashnex/core` ([localization.md](localization.md)).
@@ -232,23 +243,31 @@ dashnex app pull          # get an existing app (or: dashnex app create)
 dashnex install           # install dependencies from npm.dashnex.com, then dashnex build
 dashnex db migrate        # apply all modules' and the app's migrations locally
 dashnex dev               # local dev server
+dashnex build             # rebuild src/dashnex/ after changing modules or dashnex.json
+dashnex i18n check        # find missing translations in the app
+dashnex router            # list registered routes
 dashnex app push --deploy # push and deploy (or: dashnex app push, dashnex app deploy)
 dashnex module init @<namespace>/<address>   # start a marketplace module in packages/
 ```
 
 All commands and flags: [cli.md](cli.md).
 
-## Where to read next
+## Where code goes
 
-| Task | Read |
-|---|---|
-| Set up, run, link, test | [development.md](development.md), [cli.md](cli.md) |
-| `package.json`, `dashnex.json`, exports | [module-config.md](module-config.md) |
-| API routes, pages, menu | [routes.md](routes.md), [pages.md](pages.md), [menu.md](menu.md) |
-| UI, translations | [ui.md](ui.md), [localization.md](localization.md) |
-| Database, migrations | [database.md](database.md) |
-| Events, auth and roles | [events.md](events.md), [auth.md](auth.md) |
-| Rate limits, Turnstile, two-factor | [abuse-protection.md](abuse-protection.md), [two-factor.md](two-factor.md) |
-| MCP, External API, Automations, connectors | [mcp.md](mcp.md), [external-api.md](external-api.md), [automations.md](automations.md), [connectors.md](connectors.md) |
-| AI, browser, bindings, queues, schedules, realtime | [ai.md](ai.md), [browser.md](browser.md), [bindings.md](bindings.md), [queues.md](queues.md), [schedules.md](schedules.md), [realtime.md](realtime.md) |
-| Coding rules | [style-guide.md](style-guide.md), [best-practices.md](best-practices.md) |
+Paths are inside a module (`packages/<address>/`). In the app itself use `src/server.ts` and `src/client.ts` the same way. Nothing is found by file name alone except `dashnex.json`, `migrations/`, `public/` and the entry files: register everything else as shown.
+
+| To add | Write it in | Register it in | Read |
+|---|---|---|---|
+| API route | `src/routes/<entity>.ts` (handler), `src/routes/index.ts` (path, method, roles) | `server.ts` → `routes` | [routes.md](routes.md) |
+| Business logic, database access, input validation | `src/services/<entity>.service.ts`, `src/schemas/<entity>.schema.ts` | re-export from `server.ts` what other modules may call | [best-practices.md](best-practices.md) |
+| Table | `src/models/<entity>.model.ts` and a migration in `migrations/` | nothing; run `dashnex db migrate` | [database.md](database.md) |
+| Page | `src/pages/<Page>.tsx`, `src/pages/index.tsx` (path, title, layout, roles) | `client.ts` → `pages`; `package.json` → `exports["./pages"]` | [pages.md](pages.md) |
+| Menu item | `src/listeners/system.menu-get.tsx` | `client.ts` → `listeners`, event `system.menu_get` | [menu.md](menu.md) |
+| Settings tab | `src/listeners/system.admin-settings-get.tsx` | `client.ts` → `listeners`, event `system.admin_settings_get` | [pages.md](pages.md#admin-settings-and-account-tabs) |
+| Translations | `src/locales/<locale>.json` | `locales` in **both** `server.ts` and `client.ts` | [localization.md](localization.md) |
+| Reaction to something in another module | `src/listeners/<module>.<event>.ts` | `server.ts` → `listeners` | [events.md](events.md) |
+| MCP tool | `src/mcp-tools/<tool>.ts` | `server.ts` → `listeners`, event `mcp.tools_get` | [mcp.md](mcp.md) |
+| External API endpoint | a handler that calls the same service | `server.ts` → `listeners`, event `api.routes_get` | [external-api.md](external-api.md) |
+| Scheduled job, queue consumer | `src/worker.ts` | `dashnex.json` → `schedules` / `bindings`; `exports["./worker"]`; Vite `lib.entry` | [schedules.md](schedules.md), [queues.md](queues.md) |
+
+Other topics (UI, auth, security, rate limits, Automations, AI, realtime, CLI): the task table in the skill's `SKILL.md`.

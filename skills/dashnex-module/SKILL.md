@@ -33,6 +33,7 @@ Details, commands and every error the CLI can return: [lifecycle.md](references/
 | Step-by-step lifecycle, CLI commands and their errors | [lifecycle.md](references/lifecycle.md) |
 | Versions, `peerDependencies` vs `minAppVersion`, published files, submission statuses, changelog | [publishing.md](references/publishing.md) |
 | What the README must contain | [readme.md](references/readme.md) |
+| What reviews find most often, and how to avoid it | [common-problems.md](references/common-problems.md) |
 | Module config, file layout, exports | [../dashnex/references/module-config.md](../dashnex/references/module-config.md) |
 | Code rules reviewers apply | [../dashnex/references/style-guide.md](../dashnex/references/style-guide.md) |
 | Marketplace rules beyond the style guide | [../dashnex-module-review/references/marketplace-rules.md](../dashnex-module-review/references/marketplace-rules.md) |
@@ -42,7 +43,8 @@ Details, commands and every error the CLI can return: [lifecycle.md](references/
 - [ ] Version in `package.json` is higher than the last submitted one.
 - [ ] Every platform API you use is covered by a `peerDependencies` minimum (`@dashnex/core`, `@dashnex/system`, …); modules the app may not have (`@dashnex/emails` for Automations, `@dashnex/contacts`, …) are optional peers; `@dashnex/api`/`@dashnex/mcp` need none (types come from `@dashnex/types`).
 - [ ] `dashnex.minAppVersion` is valid semver.
-- [ ] Pages and API routes are under your namespace; names of events, MCP tools and automation steps start with it.
+- [ ] None of the [common review problems](references/common-problems.md) apply.
+- [ ] Pages and API routes are under your namespace, and a public address outside it can be changed by the admin; names of events, MCP tools and automation steps start with it.
 - [ ] No secret stored in plaintext; public entry points are rate limited.
 - [ ] Personal data you keep about a contact is removed on `contacts.contact_deleted` (`erase` and `delete`) and moved on `contacts.contact_merged` ([events.md](../dashnex/references/events.md#erased-deleted-and-merged-contacts)); the README says what is removed and kept.
 - [ ] English catalog has every UI string.

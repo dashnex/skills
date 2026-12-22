@@ -76,9 +76,9 @@ A page receives the **full** catalogs of `system`, `auth`, `app` and the module 
 
 Put menu labels and page titles under these keys, or they render as key paths on other modules' pages. Everything else (page content, forms, dialogs, errors) can live under any key.
 
-Components your module renders on **other** modules' pages through events (account blocks, settings tabs, widgets, editor plugins) get your catalog loaded automatically before the event's listeners run. A component another module imports directly does not: that page must call `useEnsureNamespaces()` (`@dashnex/core/client`) with your namespace — say so in your README.
+Components your module renders on **other** modules' pages through events (account blocks, settings tabs, widgets, editor plugins) get your catalog loaded automatically before the event's listeners run. A component another module imports directly loads your catalog only once its first text is missing, so key paths flash on screen. To avoid that, the page calls the function from `useEnsureNamespaces()` (`@dashnex/core/client`) with your namespace before showing it — say so in your README.
 
-Messages use ICU MessageFormat: `{name}`, `{count, plural, one {# deal} other {# deals}}`, `{gender, select, …}`. Use `t.rich(key, { b: (chunks) => <b>{chunks}</b> })` for inline markup. Never build sentences by concatenating translated fragments.
+Messages use ICU MessageFormat: `{name}`, `{count, plural, one {# deal} other {# deals}}`, `{gender, select, …}`. Use `t.rich(key, { b: (chunks) => <b>{chunks}</b> })` for inline markup. Never build sentences by concatenating translated fragments. Keys can't contain a dot (`.` separates levels). Don't put dates in messages (`{when, date}`): they show in UTC. Pass text made with `formatDate` instead.
 
 ## Using translations
 
@@ -88,7 +88,7 @@ Messages use ICU MessageFormat: `{name}`, `{count, plural, one {# deal} other {#
 | Client code outside React (menu listeners, page config, client services) | `getTranslations` (`@dashnex/core/client`) | `const t = await getTranslations('@acme/crm'); t('nav.deals')` |
 | Server component, API route, server listener, `scheduled()`, queue handler | `getTranslations` (`@dashnex/core`) | `const t = await getTranslations('@acme/crm')` |
 | Dates and times | `formatDate` / `formatTime` / `formatDateTime` (`@dashnex/core/client` or `@dashnex/core`, since 1.22.0) | `formatDate(deal.closedAt, locale, { dateStyle: 'long' })` |
-| Numbers, currency, relative time | `useFormatter` (client) / `getFormatter` (server components) | `format.number(price, { style: 'currency', currency })` |
+| Numbers, currency, relative time | `useFormatter` (client) / `getFormatter` (server components) | `format.number(deal.amountCents / 100, { style: 'currency', currency: 'USD' })` |
 | Current locale | `useLocale` (client) / `getLocale` (server components only) / `t.locale` (anywhere) | `const locale = useLocale()` |
 | Default language | `getDefaultLocale()` (`@dashnex/core` or `/client`, since 1.16.0) | see below |
 
@@ -96,7 +96,7 @@ Messages use ICU MessageFormat: `{name}`, `{count, plural, one {# deal} other {#
 
 ## Menu labels and page titles
 
-Labels built outside React must re-resolve when the language changes: expose them as **getters**. In a listener, create the translator **inside** the handler — the client `getTranslations` is a client-only reference and must not run when a server bundle imports the file.
+Labels built outside React must re-resolve when the language changes: expose them as **getters**. In a listener, `await` the translator **inside** the handler: that loads the module's catalog before the labels show.
 
 ```tsx
 // src/listeners/system.menu-get.tsx
@@ -134,13 +134,31 @@ If `server.ts` also imports the page config, initialise the translator lazily in
 
 ## Switching language
 
-The language picker in the user menu switches instantly, without a reload, and saves the choice to the user's account. To switch from your own UI:
+The language picker in the user menu switches instantly, without a reload, and saves the choice to the user's account. `useSetLocale()` alone only sets this browser's cookie: for a signed-in user you must save the choice too, or their saved language comes back on the next page load. To switch from your own UI:
 
 ```tsx
-import { useSetLocale } from '@dashnex/core/client'
+// src/components/LanguageSelect.tsx
+'use client'
 
-const setLocale = useSetLocale()
-await setLocale('es')
+import { useAuth } from '@dashnex/auth/client'
+import { getAvailableLocales, useLocale, useSetLocale } from '@dashnex/core/client'
+
+export function LanguageSelect() {
+  const locale = useLocale()
+  const setLocale = useSetLocale()
+  const { user, patch } = useAuth()
+
+  async function change(next: string) {
+    await setLocale(next)
+    if (user) await patch('/api/auth/user', { locale: next })
+  }
+
+  return (
+    <select value={locale} onChange={(e) => void change(e.target.value)}>
+      {getAvailableLocales().map((code) => <option key={code} value={code}>{code}</option>)}
+    </select>
+  )
+}
 ```
 
 Components using `useTranslations`/`useLocale` re-render automatically; the menu and account tabs rebuild themselves. Code that resolves strings outside React render and caches them must rebuild on the client event **`auth.locale_changed`** (context `{ locale }`) — register the listener in `client.ts`. Since `@dashnex/core` 1.17.0; before, the event was `core.locale_changed` (removed). Pair with `@dashnex/system` ≥ 1.18.2.
@@ -151,10 +169,10 @@ On the server, `@dashnex/auth` emits `auth.locale_changed` with `{ user, locale,
 
 Never hardcode `'en-US'` or call `toLocaleString()` without a locale.
 
-- Dates and times: `formatDate` / `formatTime` / `formatDateTime` with the active locale (see [Dates and time zones](#dates-and-time-zones)) — not `toLocale*String`, `Intl.DateTimeFormat` or `format.dateTime`.
-- Numbers, currency, relative time in React: `useFormatter()` (`format.number`, `format.relativeTime`), or `const locale = useLocale()` passed to `Intl.NumberFormat` / `toLocaleString(locale, …)` on numbers.
+- Dates and times: `formatDate` / `formatTime` / `formatDateTime` with the active locale (see [Dates and time zones](#dates-and-time-zones)) — not `toLocale*String` or `Intl.DateTimeFormat`, and never `format.dateTime`, which shows UTC instead of the user's time.
+- Numbers, currency, relative time in React: `useFormatter()` (`format.number`, `format.relativeTime(date, new Date())`; without the second argument it logs an error), or `const locale = useLocale()` passed to `Intl.NumberFormat` / `toLocaleString(locale, …)` on numbers.
 - Shared helpers take a required `locale: string` parameter instead of defaulting to English.
-- API routes, listeners, cron, queues: use `t.locale` from `getTranslations` (or `localeFromRequest(request)` from `@dashnex/core`) with `Intl.*`. Don't call `getLocale()` there — it only works while a server component renders.
+- API routes, listeners, cron, queues: use `t.locale` from `getTranslations` (or `localeFromRequest(request)` from `@dashnex/core`) with `formatDate` / `formatDateTime` for dates and `Intl.NumberFormat` for numbers. Don't call `getLocale()` there — it only works while a server component renders.
 - Store dates in UTC; format for display only.
 
 ## Dates and time zones
@@ -179,6 +197,8 @@ formatDateTime(event.startsAt, locale, { dateStyle: 'medium', timeStyle: 'short'
 ```
 
 - The time zone is `options.timeZone`, else the user's (`getTimeZone()` — the browser's or runtime's IANA zone, `'UTC'` if unreadable). On the server that is the runtime's zone (usually UTC), so pass the recipient's `timeZone` explicitly in emails and notices.
+- **A date without a time** (`'2026-12-22'`: a birthday, a due date) means midnight UTC, so people in America see the day before. Pass `{ timeZone: 'UTC' }` for such values.
+- **On a page rendered on the server** (`ssr: true`) the first render uses the server's zone and the browser then disagrees. Pass a fixed `timeZone`, or show the date after mount.
 - Legacy zone names (`Asia/Calcutta`, `US/Central`) and any letter case work.
 - **Fallback:** for an unknown zone or a date outside 2015–2037 they format natively, exactly like `toLocale*String`.
 - With `timeZoneName`, the localized zone name is kept when the browser's rules agree with the bundled ones; otherwise it shows the offset (`GMT-5`, or `GMT-05:00` for long styles).
@@ -190,27 +210,52 @@ formatDateTime(event.startsAt, locale, { dateStyle: 'medium', timeStyle: 'short'
 `getTranslations` from `@dashnex/core` works in API routes, server listeners, `scheduled()` and queue handlers since `@dashnex/core` 1.15.0 (1.14.0 had `getServerTranslations`, now deprecated). Declare `"@dashnex/core": ">=1.15.0"`.
 
 ```ts
+// During a request: the requester's language. In a scheduled job or queue handler: the app's default.
 import { getTranslations, HttpError } from '@dashnex/core'
 
-// API route / service during a request: the requester's language
-const t = await getTranslations('@acme/crm')
-throw new HttpError(t('errors.dealNotFound'), 404)
+export async function dealNotFound(): Promise<HttpError> {
+  const t = await getTranslations('@acme/crm')
+  return new HttpError(t('errors.dealNotFound'), 404)      // throw await dealNotFound()
+}
+```
 
-// Email to a known person: their saved language
-const t = await getTranslations({ namespace: '@acme/crm', locale: await resolveUserLocale({ user }) })
+```ts
+// Text for someone else: their language, never the requester's
+import { formatDate, getTranslations } from '@dashnex/core'
+import { resolveUserLocale } from '@dashnex/auth'
 
-// Scheduled job or queue handler: no request → the app's default language
-const t = await getTranslations('@acme/crm')
+export async function dealWonText(email: string, title: string, closedAt: Date) {
+  const locale = await resolveUserLocale({ email })
+  const t = await getTranslations({ namespace: '@acme/crm', locale })
+  return {
+    subject: t('emails.dealWon.subject', { title }),
+    body: t('emails.dealWon.body', { title, date: formatDate(closedAt, locale, { dateStyle: 'long', timeZone: 'UTC' }) }),
+  }
+}
 ```
 
 | Where | Language used |
 |---|---|
-| `{ namespace, locale }` | that `locale`, if the app offers it |
+| `{ namespace, locale }` | that `locale`, if the app offers it; if it is empty or not offered, **the rows below apply** (an admin's language, in an admin's request) |
 | API route, server listener | `NEXT_LOCALE` cookie → signed-in user's saved language → `Accept-Language` → default |
 | Server component | the page's language |
 | `scheduled()`, queue handler | `getDefaultLocale()` |
 
-The server loads the module's full catalog with the app's `@module` overrides and the fallback chain, cached per language for the worker's lifetime. A missing key returns its path. Zod messages are server text too: translate them in the schema (pass a `t` into a schema factory) or map them in the service.
+The server loads the module's full catalog with the app's `@module` overrides and the fallback chain, cached per language for the worker's lifetime. A missing key returns its path. Never keep `t` or a locale in a service field or module variable: the next request may be another person's.
+
+Zod messages are server text too. Build the schema per request with a translator:
+
+```ts
+// src/schemas/deal.schema.ts
+import type { Translator } from '@dashnex/core'
+import { z } from 'zod'
+
+export const dealSchema = (t: Translator) =>
+  z.object({ title: z.string().trim().min(1, t('errors.titleRequired')) })
+
+// in the service
+const input = dealSchema(await getTranslations('@acme/crm')).parse(data)
+```
 
 ## Which language for texts with no visitor
 
@@ -224,7 +269,7 @@ const locale = await resolveUserLocale({ email: contact.email })   // or { user 
 const t = await getTranslations({ namespace: '@acme/crm', locale })
 ```
 
-`resolveUserLocale({ user?, email?, request? })` (since `@dashnex/auth` 1.12.0) returns the saved language (account first, then other modules such as contacts via `auth.locale_resolve`), else — only if you pass `request`, i.e. the person is the one making it — their browser language, else `getDefaultLocale()`. Never pass the request of an admin whose action emails someone else. With no `user` and no `email` it answers for whoever makes the current request; in cron/queues it returns `getDefaultLocale()` (since 1.12.2).
+`resolveUserLocale({ user?, email?, request? })` (since `@dashnex/auth` 1.12.0) returns the saved language (account first, then other modules such as contacts via `auth.locale_resolve`), else — only if you pass `request`, i.e. the person is the one making it — their browser language, else `getDefaultLocale()`. Never pass the request of an admin whose action emails someone else. Its answer is always a language the app offers, so pass that to `getTranslations`, not a raw `contact.locale` or `user.locale`. With no `user` and no `email` it answers for whoever makes the current request, so check that the contact has an email first; in cron/queues it returns `getDefaultLocale()` (since 1.12.2).
 
 | Recipient | Language |
 |---|---|
@@ -283,6 +328,8 @@ An app can rewrite any module's text, or translate a module into a language it d
 
 ## CLI
 
+Run these in an **application** that has the module installed or linked, not in the module's own folder.
+
 ```bash
 dashnex i18n check                                   # missing translations in the app's catalogs, per selectable language
 dashnex i18n check --all                             # also every installed module (app overrides count as translated)
@@ -291,16 +338,17 @@ dashnex i18n scan                                    # hardcoded UI text in the 
 dashnex i18n scan --module @acme/crm --max 50        # one module ('app' for the app); --all for every module
 ```
 
-`check` exits 1 when translations are missing or a catalog file is not registered in both entries, so it can gate CI. Both accept `--json`.
+`check` exits 1 when translations are missing or a catalog file is not registered in both entries, so it can gate CI. `scan` exits 1 on any finding, skips modules installed without source, and is a guess: brand names and sample values are false alarms, and text in your own component props (`emptyText="…"`) isn't found. Both accept `--json`.
 
 ## Checklist
 
-- [ ] All user-facing text uses `useTranslations` / `getTranslations` — `dashnex i18n scan --module <pkg>` is clean
+- [ ] All user-facing text uses `useTranslations` / `getTranslations` — `dashnex i18n scan --module <pkg>` lists only names and sample values
 - [ ] Server code (routes, listeners, cron, queues, emails) uses `getTranslations` from `@dashnex/core`; nothing imports `next-intl`
 - [ ] `en.json` holds every key; `es`, `es-419`, `pt` complete or intentionally falling back
 - [ ] `locales` registered identically in `src/client.ts` and `src/server.ts`
 - [ ] Menu labels under `nav.*`/`menu.*`, page titles under `meta.*`, exposed as getters
 - [ ] Emails and notices use the recipient's language (`resolveUserLocale`), not the sender's
-- [ ] Dates, numbers and currency use the active or recipient locale; dates and times go through `formatDate` / `formatTime` / `formatDateTime` (`@dashnex/core` ≥ 1.22.0)
+- [ ] A language switch of your own also saves the choice for signed-in users
+- [ ] Dates, numbers and currency use the active or recipient locale; dates and times go through `formatDate` / `formatTime` / `formatDateTime` (`@dashnex/core` ≥ 1.22.0); dates without a time use `timeZone: 'UTC'`
 - [ ] `peerDependencies` cover the i18n features used (`@dashnex/core` ≥ 1.15.0 for server `getTranslations`, ≥ 1.17.0 for `auth.locale_changed`; `@dashnex/auth` ≥ 1.12.0 for `resolveUserLocale`)
 - [ ] `dashnex i18n check --all` passes

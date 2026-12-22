@@ -24,7 +24,7 @@ self-reviewing before `dashnex module submit`, or by a reviewer.
 | **critical** | Exploitable now | Data exfiltration, remote code execution, auth bypass, secret leak; environment variables in collected data |
 | **high** | Likely exploitable, or a serious abuse or breakage path | Plaintext stored secrets; tracking the installer's IP or machine; no URL namespace; a second copy of `react` bundled |
 | **medium** | A real weakness that needs conditions, or a requirement that is broken | Unthrottled public entry point with a cost; slow listener on a public route; wrong namespace; missing `minAppVersion`; events used as commands; widget re-added after removal; README missing a required part |
-| **low** | Hardening, a minor rule break, or a suggestion | Style rule breaks without effect; translations; platform library in `dependencies` but not bundled; integration proposals |
+| **low** | Hardening, a minor rule break, or a suggestion | Style rule breaks without effect; translations; `@dashnex/ui` components not used; `.sql` instead of TypeScript migrations; platform library in `dependencies` but not bundled; integration proposals |
 | **info** | Observation, no action needed | Notable design choice; pre-existing behaviour worth knowing |
 
 Rule-specific severities: [security.md](security.md), [marketplace-rules.md](marketplace-rules.md),
@@ -64,7 +64,8 @@ low | style | src/routes/contacts.ts:18 | Manual Zod parsing in handler | create
 | `Consider:` | low | A suggestion. Never blocks approval. |
 | — | info | May omit the fix when the title says it all. |
 
-Integration findings and translation suggestions are always `Consider:`.
+Integration findings, translation suggestions, `@dashnex/ui` usage and TypeScript migrations (instead of `.sql`, or a
+missing `down()`) are always `Consider:`.
 
 ## Merging findings
 
@@ -116,7 +117,7 @@ Ingress — every way in:
 | Entry point | Auth / role | Validation | Rate limit | What could break |
 |---|---|---|---|---|
 | `POST /api/acme/bookings` (public) | none | Zod `BookingSchema` | `consumeRateLimit` 5 / 10 min per IP | Slack spam without the limit |
-| `mcp: acme_booking_cancel` | `admin` | Zod args | — | Cancels any booking of this app (intended) |
+| `mcp: acme_bookings_cancel` | `admin` | Zod args | — | Cancels any booking of this app (intended) |
 | `schedule: hourly reminders` | system | — | — | Sends emails for every booking in the next 24 h |
 
 ## Report template

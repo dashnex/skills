@@ -43,9 +43,14 @@ scripts/index.mjs             INDEX.md for pre-2.0 installs that fetch docs from
 
 1. Edit a file under `skills/<name>/references/` (or add one and link it from that skill's `SKILL.md`).
    Verify names, signatures and versions against the `@dashnex/*` source — the code is the truth.
-2. `node scripts/lint.mjs` and `node scripts/index.mjs` (regenerates `INDEX.md`, which skill installs
+2. **Rules come first in the `dashnex` skill.** A review may only enforce what authors can read there. To
+   add or change a review rule, document it in `skills/dashnex/references/` (or `dashnex-module` for README
+   and publishing rules), then add how to check it and its severity to `dashnex-module-review`, with a link.
+   Whenever you change a reference, read what `dashnex-module-review` says about the same topic and bring
+   both in line: the source code decides which one is right.
+3. `node scripts/lint.mjs` and `node scripts/index.mjs` (regenerates `INDEX.md`, which skill installs
    older than v2.0.0 still fetch from `main` — never delete it or the paths it lists).
-3. Open a PR. Merging to `main` does **not** reach users.
+4. Open a PR. Merging to `main` does **not** reach users.
 
 This repository is public: no secrets, internal hosts, private repository links or personal data.
 

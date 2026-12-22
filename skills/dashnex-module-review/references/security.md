@@ -64,6 +64,8 @@ the module. A module must not collect the owner's name, email or website itself 
 developer" (consent checkbox, lead-capture webhook): report it, and `Fix:` remove the feature and any fields
 only it uses ([marketplace-rules.md](marketplace-rules.md#installer-contact-details)).
 
+Author rules: [dashnex security.md](../../dashnex/references/security.md#calling-outside-services).
+
 Every host in the Egress table must appear in the README's "Data and outside services" part with the data
 it receives ([readme.md](../../dashnex-module/references/readme.md)).
 
@@ -80,26 +82,56 @@ rate limiting / abuse protection, and what a malicious or malformed request coul
 - large payloads; missing webhook signature checks.
 
 Severity by exploitability: auth bypass or cross-tenant access → **critical**; likely abuse path → **high**;
-a weakness that needs conditions → **medium**; hardening → **low**. Routes, guards and roles:
+a weakness that needs conditions → **medium**; hardening → **low**. URLs, redirects and webhooks:
+[dashnex security.md](../../dashnex/references/security.md#urls-and-webhooks-from-outside). Routes, guards and roles:
 [routes.md](../../dashnex/references/routes.md), [auth.md](../../dashnex/references/auth.md).
 
 **Throttling on public entry points (marketplace rule).** Any entry point anonymous visitors can reach —
 public pages, opt-in forms, chat widgets, public routes, inbound email, and listeners on those routes or
 events — that makes the module do per-request work with an outside effect or cost (Slack / email / SMS /
 webhook posts, AI calls, paid APIs, notifications) with no per-minute limit or grouping → **medium**,
-never low. **Fix:** `consumeRateLimit(key, { max, windowSec })` from `@dashnex/core` (server entry, since
-1.5.0; keys by convention `<module>:<action>:<subject>`), or group several events into one message.
+never low. **Fix:** `consumeRateLimit(key, { max, windowSec })` from `@dashnex/core` (server entry, peer
+`>=1.6.0`; keys by convention `<module>:<action>:<subject>`), or group several events into one message.
 See [abuse-protection.md](../../dashnex/references/abuse-protection.md).
 
 ```ts
 import { consumeRateLimit, getClientIp, HttpError } from '@dashnex/core';
 
-const { allowed, retryAfterSec } = await consumeRateLimit(`acme:booking:${getClientIp(req)}`, { max: 5, windowSec: 600 });
+const { allowed, retryAfterSec } = await consumeRateLimit(`acme_bookings:book:${getClientIp(req)}`, { max: 5, windowSec: 600 });
 if (!allowed) throw new HttpError(`Too many requests. Try again in ${retryAfterSec} s.`, 429);
 ```
 
-**Background work.** The router awaits every listener (`core.params`, `core.response`, …) in order before
-replying, so slow outside calls in a listener on a public route delay the visitor's response → **medium**.
+**A limit that doesn't hold.** Rules: [abuse-protection.md](../../dashnex/references/abuse-protection.md#rate-limiting-anything-consumeratelimit).
+
+| Finding | Severity |
+|---|---|
+| Visitors can trigger email, SMS or paid calls and the only limit is per IP: none per recipient, none for the whole app | **medium** |
+| A counter in memory (`Map`, module variable) as the limit: every worker has its own | as if there were no limit |
+| `windowSec` over 86,400: core deletes hits after a day, so a weekly or monthly limit lets more through | **medium** when it protects cost, else **low** |
+| `checkRateLimit` + `recordRateLimitHit`, or guesses (codes, passwords) counted only after a wrong one: a burst gets through | **medium**; **high** for codes and passwords |
+| A server check without its browser half: Turnstile verified but no widget, or a form token fetched on submit. Real visitors are refused | **medium** |
+
+**Routes and guards.** Rules: [routes.md](../../dashnex/references/routes.md),
+[auth.md](../../dashnex/references/auth.md#module-roles).
+
+| Finding | Severity |
+|---|---|
+| A guard that can throw: before `@dashnex/auth` 1.16.2 the handler then runs | **high**; with a peer minimum of `@dashnex/auth` 1.16.2 it answers 500 → **low**. `Fix:` catch and return `false`, or raise the minimum |
+| A public handler that changes data without checking the method, on a route without `cors`: an `OPTIONS` request runs it too | **low** |
+| `DELETE` or `PATCH` on `/…/:id` that doesn't check the id: `/deals/42/notes` arrives as id `42/notes`, `/deals/` as an empty one | **medium** when it can change the wrong rows, else **low** |
+| An access check with `user.roles.includes('…')` instead of `hasRole`: it ignores inheritance and shuts owners out | **medium** |
+| `roles: ['guest']` on a route meant to be public (it requires signing in), or a protected route reached with plain `fetch`, `context.fetch` in a menu listener, `<img>` or a link (no session is sent): both answer 401 | **medium** |
+| `dashnex.json` `roles` that let `user`, `guest` or another module's role inherit `admin`, `owner` or a role that opens admin data, or roles that inherit each other in a circle: the hierarchy is shared by the whole app | **critical** |
+| An MCP tool registered without a role check, or a member's tool that takes a user, contact or record id without checking it belongs to the caller ([mcp.md](../../dashnex/references/mcp.md#naming-and-access-rules)) | by what is exposed: others' data or admin actions **critical** |
+| An External API route without `roles` (any valid key can call it, a member's own included), or one for members' keys that isn't limited to `context.user` ([external-api.md](../../dashnex/references/external-api.md)) | by what is exposed: others' data or admin actions **critical** |
+| An External API handler that returns nothing: it answers 500 after doing the work, so callers repeat it | **medium** |
+| An MCP tool that lets unexpected errors through: the server sends their message, SQL and values included, to the AI client | **medium** |
+| An MCP tool or External API route that sends messages or calls a paid API with no rate limit | **medium** |
+| A page with `roles` whose API routes have none: the page only hides the UI, the data is open | by what is exposed, usually **high** |
+| A route on a page path (outside `/api/`): it hides the page | **medium** |
+
+**Background work.** Every listener is awaited in order, for `core.*` events and for domain events
+(`contacts.*`, `auth.*`, …) alike, so slow outside calls in a listener on a public route delay the visitor's response → **medium**.
 **Fix:** run the work after the response with `waitUntil(promise)` (server export of `@dashnex/core`, also
 `context.waitUntil` on the request context, since 1.11.0) and declare `"@dashnex/core": ">=1.11.0"` in
 `peerDependencies`.
@@ -144,13 +176,22 @@ the module never needs back (e.g. verifying an incoming token).
 `setOption(key, value, { serverOnly: true })`; server-only options are never returned by `/api/options`
 or `useOptions()`, not even to admins (`adminOnly` hides from non-admins only). Suggest it, keyed under
 the module's namespace, for API keys, tokens and webhook URLs, with `"@dashnex/system": ">=1.16.0"` in
-`peerDependencies`. See [bindings.md](../../dashnex/references/bindings.md).
+`peerDependencies`. See [bindings.md](../../dashnex/references/bindings.md); encryption example:
+[dashnex security.md](../../dashnex/references/security.md#secrets).
 
 ## 5. Data scope
 
-- Compare tables touched with tables created in the module's own `migrations/`. Reading or writing other
-  modules' or core tables, or tampering with auth and roles → report and name the public service or event
+- Compare tables touched with tables created in the module's own `migrations/`. Reading, joining or writing other
+  modules' or core tables (also through a model they export), or tampering with auth and roles → report and name the public service or event
   to use instead.
+- The `user` in `auth.*` events is the whole database row, password hash and salt included
+  ([events.md](../../dashnex/references/events.md#public-domain-events-to-listen-to)): logged, stored or returned → **high**;
+  sent outside the app → **critical**.
+- Request data kept between requests: the current user, a contact or a locale stored in a service field, a module
+  variable or `globalThis`. One worker serves many visitors at once, so one gets another's data → **high**. Caches of
+  settings or public data are fine ([best-practices.md](../../dashnex/references/best-practices.md#services-singleton-pattern)).
+- Private files (documents, exports, attachments of one person) stored with the platform's `Upload` or under `/uploads/…`:
+  anyone with the address can open them → **high** ([ui.md](../../dashnex/references/ui.md#forms)).
 - Cross-tenant leaks: queries missing user, contact or business scoping where the data belongs to one.
 - Migrations: modules run on Cloudflare D1, which can't rename tables. Never suggest renaming a table as a
   fix; for risky table moves or drops, suggest leaving the old table in place.
@@ -167,6 +208,8 @@ Check `dependencies` and `peerDependencies` (and changes since the previous vers
 
 ## 7. Supply chain
 
+Author rules: [dashnex security.md](../../dashnex/references/security.md#code-you-ship).
+
 - `preinstall` / `install` / `postinstall` scripts, shipped binaries, symlinks, `.env*` files.
 - Dynamic remote code loading: `eval`, `new Function`, non-literal `import()` / `require()` of fetched or
   user-controlled code, decoded payloads that get executed, `child_process`.
@@ -176,6 +219,8 @@ Rate by the scale: executing remote or decoded code is remote code execution (**
 how likely it is to be exploited.
 
 ## 8. Client side
+
+Author rules: [dashnex security.md](../../dashnex/references/security.md#rendering-html).
 
 - XSS: `dangerouslySetInnerHTML` or other unsanitized HTML from user, contact or outside data.
 - Tokens or secrets in `localStorage` / `sessionStorage`, URLs or client bundles.
@@ -195,6 +240,7 @@ in the code yourself — minified names hide it.
 | A visitor's IP sent to a service the owner configures for that purpose (fraud check, analytics) | Egress row; **medium** only when the README doesn't say so |
 | A visitor's IP read for rate limiting, abuse protection or a documented feature, kept in the app (own tables or memory) | not a finding — list it in the Ingress / Egress tables |
 
+Author rules: [dashnex security.md](../../dashnex/references/security.md#privacy-installers-visitors-and-contacts).
 **Fix** for the first two rows: remove the collection; the module must work the same everywhere.
 
 ## 10. Contact erasure and deletion
@@ -226,7 +272,7 @@ Every handler must:
   shows the admin the error (`@dashnex/core` ≥ 1.19.0);
 - make its change in one D1 batch and be idempotent: listeners before it may have run, and a retry sends
   the event again;
-- ignore events without `mode` (older `@dashnex/contacts`, or a merge);
+- do nothing for events without `mode` (`@dashnex/contacts` before 1.11.0 sends them for a merge too);
 - not use `ON DELETE CASCADE` to `contacts` as the cleanup: an erase keeps the row, so nothing cascades.
 
 Declare `@dashnex/contacts` `>=1.11.0` as an (optional, when the app may not have it) peer. The context
@@ -237,7 +283,7 @@ delete on delete, move on merge) and `@dashnex/instrachat` (also refuses with a 
 | Finding | Severity |
 |---|---|
 | Keeps personal data tied to a contact and has no `contacts.contact_deleted` listener, or ignores `mode: 'erase'` | **high** |
-| Handler leaves copies behind (KV, R2, index, outside service), swallows errors, or stores the event's `contact` | **high** |
+| Handler leaves copies behind (KV, R2, index, outside service), swallows errors, isn't idempotent or in one D1 batch, or stores the event's `contact` | **high** |
 | No `contacts.contact_merged` handling, so the merged contact's rows are orphaned | **medium** |
 | Erase or delete it must refuse (active subscription, legally kept records) isn't refused | **medium** |
 | `@dashnex/contacts` peer missing or below 1.11.0 while using `mode` or the check events | per [marketplace-rules.md](marketplace-rules.md) |
@@ -248,7 +294,7 @@ A module that keeps nothing about contacts needs no listener; say "keeps no cont
 
 ## Output
 
-Return three sections:
+Return four sections:
 
 1. **Contact data** — what the module keeps per contact and where, and which removal events it handles
    (or "keeps no contact data").
