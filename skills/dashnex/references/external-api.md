@@ -28,7 +28,7 @@ Flow for each request whose path starts with `/api/v1` (`core.request` listener,
 1. On first use in a worker isolate, emit `api.routes_get`, prefix every pushed `path` with `/api/v1`, build the router and **cache it for the life of the isolate**.
 2. Match the route. None → `404 {"message":"Not Found"}`; another method matches → `405`.
 3. `ApiKeyAuthGuard`: validate the Bearer key (exists, inside its valid-from/valid-until dates, owner still exists). Fail → `401 {"message":"Missing or invalid API key"}`. On success `context.apiKey` = the key record and `context.user` = the key's owner.
-4. `ApiKeyRolesGuard`: when the route has `roles`, the **key's** roles must satisfy one of them (with inheritance). Fail → `403 {"message":"Insufficient permissions"}`.
+4. `ApiKeyRolesGuard`: when the route has `roles`, the **key's** roles, limited by its owner's current role (see [API keys and roles](#api-keys-and-roles)), must satisfy one of them (with inheritance). Fail → `403 {"message":"Insufficient permissions"}`.
 5. The route's own `guards`, in order. Any `false` → `403 {"message":"Forbidden"}`, even when the guard set its own `context.response`: `RateLimitGuard`'s 429 becomes a 403. Limit in the handler instead ([Rules](#handlers-errors-and-responses)).
 6. Call `handler(request, params, context)` and serialize the result (see Handlers).
 
@@ -42,7 +42,9 @@ Because routes are collected once per isolate, the `api.routes_get` listener mus
 
 Keys are created in the app (owners and admins: Settings › API; other users: the account's API Keys tab, shown only when some endpoint is callable with self-service roles), or through `POST /api/v1/keys`. Stored as SHA-256 hashes; the raw key is shown once.
 
-- Each key carries its own list of roles, chosen at creation. Route `roles` are checked against the **key's** roles, not the owner's.
+- Each key carries its own list of roles, chosen at creation. Route `roles` are checked against the **key's** roles: the owner's own roles never add to them.
+- Since `@dashnex/api` 1.4.2 a key is also limited by its owner's current role, on every request. While the owner is an admin, all the key's roles count. For any other owner (also one who was an admin when the key was made) only roles that inherit `user:read` or `user:write` count; other routes answer `403`. The stored roles don't change, so the key works again if the owner becomes an admin again.
+- `context.apiKey.roles` in guards and handlers is that limited list. Check it, not the `api_keys` table.
 - Admins can put any non-tier role on a key. Non-admin users can only put roles that inherit `user:read` or `user:write`.
 - Tier roles (`owner`, `admin`, `user`, `user:write`, `user:read`, `guest`) can never be put on a key.
 - Consequence: a route with `roles: ['admin']` can never be called. Always use module roles.
