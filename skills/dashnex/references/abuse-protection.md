@@ -82,13 +82,14 @@ if (!result.allowed) throw new HttpError('Too many requests', 429)
 
 | Function | Does |
 |----------|------|
-| `consumeRateLimit(key, { max, windowSec }, db?)` | Checks, then records the hit only when allowed. Returns `{ allowed, remaining, retryAfterSec }`. |
+| `consumeRateLimit(key, { max, windowSec }, db?)` | Records the hit only when the key has budget left, in one atomic step (since `@dashnex/core` 1.22.1). Returns `{ allowed, remaining, retryAfterSec }`. |
 | `checkRateLimit(key, { max, windowSec }, db?)` | Reads only. |
 | `recordRateLimitHit(key, { windowSec }, db?, { sweep? })` | Writes only (e.g. count failures, check before the attempt). |
 | `sweepRateLimits(olderThanSec, db?)` | Deletes old rows for all keys. Not needed in normal use. |
 | `getClientIp(request)` | Client IP as above. |
 
 - Key convention: `<module>:<action>:<subject>` (`acme_crm:lead:203.0.113.5`, `acme_crm:sms:+15550101234`).
+- **Concurrent requests:** since `@dashnex/core` 1.22.1 `consumeRateLimit` never lets more than `max` hits through, however many requests arrive at once; a refused call records nothing. In 1.22.0 and older a burst could exceed `max`: declare `"@dashnex/core": ">=1.22.1"` in `peerDependencies` when the limit protects cost or security. `checkRateLimit` followed by `recordRateLimitHit` is still two steps, so a burst can exceed the limit: use that pair only when a hit must be recorded later (counting failed attempts).
 - These functions **throw** when the database fails. Decide: fail open (wrap in `try/catch`, as above) for convenience limits, fail closed for cost or security limits.
 - To set `Retry-After`, return `Response.json({ success: false, error: 'Too many requests' }, { status: 429, headers: { 'Retry-After': String(result.retryAfterSec) } })` instead of throwing.
 - Storage: table `core_rate_limits` in `CORE_DB`, created by core's migration `004_create_rate_limits.sql` (applied by `dashnex db migrate`). Each write prunes that key's expired rows and about 1 in 50 writes sweeps day-old rows, so no schedule is needed.
