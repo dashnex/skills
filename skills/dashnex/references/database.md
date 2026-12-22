@@ -215,6 +215,7 @@ dashnex db rollback --remote                         # remote; asks to confirm u
 - Since `@dashnex/core` 1.8.0, without `--module` only the app's own migrations are touched.
 - Only TypeScript migrations with `down()` are reverted. `.sql` migrations and those without `down()` stay applied, do not count toward `--steps`, and are listed as "Kept (cannot be undone)" when newer than a reverted one. Write `down()` so it does not depend on later migrations being undone.
 - `--name` takes the name `db migrate` prints (`module:filename`, or the bare filename for the app); it cannot be combined with `--steps` or `--module`.
+- Since `@dashnex/core` 1.22.2: a `--module` that is neither installed nor has applied migrations is an error; when fewer than `--steps` migrations can be reverted, it reverts those and prints how many; with `--name`, newer migrations of that module are listed as "Applied later (still applied)", and a name that is not applied gets a `module:filename` suggestion if a similar one is.
 
 ## Commands
 
