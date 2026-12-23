@@ -44,6 +44,7 @@ Keys are created in the app (owners and admins: Settings › API; other users: t
 
 - Each key carries its own list of roles, chosen at creation. Route `roles` are checked against the **key's** roles: the owner's own roles never add to them.
 - Since `@dashnex/api` 1.4.2 a key is also limited by its owner's current role, on every request. While the owner is an admin, all the key's roles count. For any other owner (also one who was an admin when the key was made) only roles that inherit `user:read` or `user:write` count; other routes answer `403`. The stored roles don't change, so the key works again if the owner becomes an admin again.
+- Since `@dashnex/api` 1.5.0 a person's keys are deleted when their contact is erased or deleted (`contacts.contact_deleted`). Merging contacts deletes no keys.
 - `context.apiKey.roles` in guards and handlers is that limited list. Check it, not the `api_keys` table.
 - Admins can put any non-tier role on a key. Non-admin users can only put roles that inherit `user:read` or `user:write`.
 - Tier roles (`owner`, `admin`, `user`, `user:write`, `user:read`, `guest`) can never be put on a key.

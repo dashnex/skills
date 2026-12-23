@@ -125,8 +125,10 @@ if (!allowed) throw new HttpError(`Too many requests. Try again in ${retryAfterS
 | An MCP tool registered without a role check, or a member's tool that takes a user, contact or record id without checking it belongs to the caller ([mcp.md](../../dashnex/references/mcp.md#naming-and-access-rules)) | by what is exposed: others' data or admin actions **critical** |
 | An External API route without `roles` (any valid key can call it, a member's own included), or one for members' keys that isn't limited to `context.user` ([external-api.md](../../dashnex/references/external-api.md)) | by what is exposed: others' data or admin actions **critical** |
 | An External API handler that returns nothing: it answers 500 after doing the work, so callers repeat it | **medium** |
+| An MCP tool that changes, sends or deletes something but declares only a read role in `roles`: a key its owner made read-only can still make changes ([mcp.md](../../dashnex/references/mcp.md#permissions-of-mcp-keys)) | **medium** |
 | An MCP tool that lets unexpected errors through: the server sends their message, SQL and values included, to the AI client | **medium** |
 | An MCP tool or External API route that sends messages or calls a paid API with no rate limit | **medium** |
+| An MCP tool, resource or prompt without `roles`: a limited key can use it only together with every other undeclared tool | **low** |
 | A page with `roles` whose API routes have none: the page only hides the UI, the data is open | by what is exposed, usually **high** |
 | A route on a page path (outside `/api/`): it hides the page | **medium** |
 

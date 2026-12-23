@@ -128,7 +128,7 @@ you see and manage every booking in Admin → Bookings and the customer gets an 
 
 - External API (`/api/v1/acme/...`, role `acme_bookings:read` / `acme_bookings:write`):
   `GET /acme/bookings`, `GET /acme/bookings/:id`, `POST /acme/bookings/:id/cancel`.
-- MCP tools: `acme_bookings_list`, `acme_bookings_cancel` (admins).
+- MCP tools (admins): `acme_bookings_list` (permission `acme_bookings:read`), `acme_bookings_cancel` (`acme_bookings:write`).
 - Automations: trigger `acme_booking_created` (config: service); condition `acme_has_upcoming_booking`;
   action `acme_cancel_booking`.
 - Schedule: every hour, sends reminders for bookings starting in the next 24 hours.

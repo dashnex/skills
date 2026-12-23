@@ -8,6 +8,7 @@ Read this when a module should let AI agents (Claude, Cursor, ChatGPT, custom ag
 - Dependencies and types
 - Registering tools
 - Naming and access rules
+- Permissions of MCP keys
 - Handler rules
 - Input schema
 - Resources and prompts
@@ -33,8 +34,9 @@ Authorization: Bearer mcp_sk_...   (optional)
 
 Facts that shape how you write tools:
 
-- **Authentication is MCP keys only.** A user creates `mcp_sk_…` keys in their account (Account → Agents tab; owners and admins: Settings → Agents). Session cookies are not accepted. A key resolves to `{ id, username, roles, keyId }` with the owner's **current** roles, so demoting a user immediately shrinks what their keys can see.
-- **No key (or an invalid key) → `context.user === null`.** The endpoint enforces no access control itself. Every listener decides what to push based on `context.user`.
+- **Authentication is MCP keys only.** A user creates `mcp_sk_…` keys in their account (Account → Agents tab; owners and admins: Settings → Agents). Session cookies are not accepted. A key resolves to `{ id, username, roles, keyId, keyRoles }` with the owner's **current** roles, so demoting a user immediately shrinks what their keys can see.
+- **A key also has its own permissions and optional start and end dates** (`@dashnex/mcp` 1.3.0). The server hides and refuses what the key's permissions don't cover, using the `roles` you put on each tool: [Permissions of MCP keys](#permissions-of-mcp-keys). Outside its dates a key gets 401.
+- **No key (or an invalid key) → `context.user === null`.** Every listener decides what to push based on `context.user`; the server only narrows that for limited keys.
 - **The event is emitted on every request**, including each `tools/call`. Keep listeners cheap: role checks and `push`/`set` only; no queries for admin tools.
 - **Unknown tool** → JSON-RPC error `-32601 Tool not found: <name>`. **A handler that throws** → JSON-RPC error `-32603` with `err.message`, so the AI client sees it: catch errors in the tool ([Handler rules](#handler-rules)).
 - The server's own tools are `mcp_ping` (public) and `mcp_get_webapp_info` (role `user`); `@dashnex/system` adds `mcp_realtime_emit` (admin).
@@ -109,12 +111,14 @@ export function defineTool<S extends z.ZodObject>(tool: {
   name: string
   description: string
   args: S
+  /** What a limited MCP key needs; any one of them is enough. */
+  roles: string[]
   run: (args: z.output<S>, user: User) => Promise<Record<string, unknown>>
 }) {
   const inputSchema = z.toJSONSchema(tool.args, { io: 'input' }) as McpToolInputSchema   // once, at load
 
   return (context: McpToolsGetContext, user: User): void => {
-    context.tools.push({ name: tool.name, description: tool.description, inputSchema })
+    context.tools.push({ name: tool.name, description: tool.description, inputSchema, roles: tool.roles })
     context.toolHandlers.set(tool.name, async (args) => {
       try {
         return toResult({ success: true, ...(await tool.run(tool.args.parse(args), user)) })
@@ -143,18 +147,21 @@ export const adminTools = [
     name: 'acme_crm_deals_list',
     description: 'List deals, newest first, with the total count. Use `page` for more.',
     args: dealFilterSchema,
+    roles: ['acme_crm:read'],
     run: async (args) => (await getDeals()).filterDeals(args),
   }),
   defineTool({
     name: 'acme_crm_deals_create',
     description: 'Create a deal for a contact. Amounts are in cents.',
     args: dealSchema.extend({ contactId: dealSchema.shape.contactId.describe('Contact id, from contacts_get') }),
+    roles: ['acme_crm:write'],
     run: async (args) => ({ deal: await (await getDeals()).createDeal(args) }),
   }),
   defineTool({
     name: 'acme_crm_deals_delete',
     description: 'Delete a deal permanently. Ask the user to confirm first.',
     args: z.object({ dealId }),
+    roles: ['acme_crm:write'],
     run: async (args) => {
       const service = await getDeals()
       await service.deleteDeal(await service.getDealById(args.dealId))
@@ -178,6 +185,7 @@ export const userTools = [
     name: 'acme_crm_my_deals',
     description: "List the signed-in person's own deals.",
     args: z.object({}),                                       // no user or contact id here
+    roles: ['acme_crm:my:read'],
     run: async (_args, user) => {
       const contact = await (await getContacts()).getContactByUser(user)
       if (!contact) throw new HttpError('You have no contact record', 404)
@@ -206,6 +214,45 @@ export const userTools = [
 - User tools never take a user id or contact id argument: find the person from the key's user, as above. For a single record, load it by id **and** contact, and answer 404 for someone else's.
 - Mirror the admin UI: expose delete only where the admin pages offer it, and the same validation the HTTP routes apply.
 
+## Permissions of MCP keys
+
+Since `@dashnex/mcp` 1.3.0 (`roles` typed since `@dashnex/types` 1.11.0). When someone creates a key, they choose its permissions from the `roles` of the tools they can already use. A key can use a tool when **both** its owner passes your listener's check and the key's permissions cover the tool's `roles`.
+
+| `roles` on a tool, resource or prompt | Which keys may use it |
+|---|---|
+| `['acme_crm:read']` | Keys with that role or one that includes it. With several roles, any one is enough |
+| `[]` | Every key |
+| not set | Only keys without limits, and keys granted "Tools without a declared permission" |
+
+- **Set `roles` on everything you register.** Without it, a limited key can use the tool only together with every other undeclared tool in the app.
+- **Read role for tools that only read, write role for tools that change, send or delete anything.** A write tool under a read role gives a "read-only" key write access. The same roles protect your [External API](external-api.md) endpoints.
+- **`<namespace>_<address>:my:read` and `:my:write`** for the caller's own data, so a key for one's own orders doesn't open the back office.
+- Declare the roles in `dashnex.json`, with write including read:
+
+  ```json
+  "roles": {
+    "acme_crm:write": ["acme_crm:read"],
+    "acme_crm:read": [],
+    "acme_crm:my:read": []
+  }
+  ```
+- `roles` **doesn't replace** the check in your listener: that one decides what the key's owner may do. Never use `owner`, `admin` or `user` in `roles`; a key can't be granted them.
+- When what a tool may do depends on its arguments, read the key's permissions from `context.user.keyRoles` (`string[]`; `null` or absent: no limits).
+- The server doesn't send `roles` to AI clients. A call outside the permissions returns JSON-RPC error `-32003` and your handler doesn't run.
+- Keys created before permissions existed have no limits until their owner edits them.
+- Older `@dashnex/mcp` versions ignore `roles`, so you can add them without raising a peer version.
+
+A test that lists every tool with its roles catches a forgotten or wrong one:
+
+```ts
+expect(Object.fromEntries(context.tools.map((tool) => [tool.name, tool.roles]))).toEqual({
+  acme_crm_deals_list: ['acme_crm:read'],
+  acme_crm_deals_create: ['acme_crm:write'],
+  acme_crm_deals_delete: ['acme_crm:write'],
+  acme_crm_my_deals: ['acme_crm:my:read'],
+})
+```
+
 ## Handler rules
 
 Style Guide § MCP Tools: tools are thin wrappers, like route handlers.
@@ -213,7 +260,7 @@ Style Guide § MCP Tools: tools are thin wrappers, like route handlers.
 - Parse arguments with Zod and call the module's service methods. No database queries, no business logic, no `fetch` in the tool file. Reuse the service's schemas where they fit.
 - Return `{ content: [{ type: 'text', text: JSON.stringify(result) }] }`, with `{ success: true, ... }` or `{ success: false, error }` as the result. Failures also set `isError: true`, so the agent knows the call failed.
 - **Catch every error in the tool.** The server sends a thrown error's message to the AI client as it is, and a database error's message contains the SQL and its values. `defineTool` passes on Zod and `HttpError` (4xx) messages and hides the rest. A duplicate row isn't turned into a 409 here, as it is in routes: check for it in the service and throw `HttpError`.
-- **Use `context.user`, not `getUser(request)`**: core knows no signed-in user during an MCP call, because the key isn't a session. Its fields are `id`, `username`, `roles` and `keyId`; load anything else through a service.
+- **Use `context.user`, not `getUser(request)`**: core knows no signed-in user during an MCP call, because the key isn't a session. Its fields are `id`, `username`, `roles`, `keyId` and `keyRoles`; load anything else through a service.
 - Some clients send lists and objects as JSON text. Accept both, and keep `.optional()` outside, or the field is listed as required:
 
   ```ts
@@ -270,7 +317,7 @@ export async function onMcpResourcesGet(context: McpResourcesGetContext): Promis
   if (!context.user || !hasRole(context.user as User, 'admin')) return
 
   const uri = 'acme://crm/discount-policy'
-  context.resources.push({ uri, name: 'Discount policy', description: 'Which discounts sales may offer', mimeType: 'text/markdown' })
+  context.resources.push({ uri, name: 'Discount policy', description: 'Which discounts sales may offer', mimeType: 'text/markdown', roles: ['acme_crm:read'] })
   context.resourceHandlers.set(uri, async () => {
     const policy = await (await getCrmSettings()).getDiscountPolicy()
 
@@ -285,6 +332,7 @@ export async function onMcpPromptsGet(context: McpPromptsGetContext): Promise<vo
     name: 'acme_crm_weekly_report',
     description: 'Summarize the deals of a week',
     arguments: [{ name: 'week', description: 'ISO week, e.g. 2026-W50', required: false }],
+    roles: ['acme_crm:read'],
   })
   context.promptHandlers.set('acme_crm_weekly_report', async (args) => ({
     messages: [{ role: 'user', content: { type: 'text', text: `Use acme_crm_deals_list and summarize the deals of ${args.week ?? 'last week'}.` } }],
@@ -302,7 +350,7 @@ Resource URIs use the module namespace as scheme (`acme://...`). Most modules ne
 
 ## Testing with curl
 
-Create a key in the running app (as an admin: Settings → Agents), then:
+Create a key in the running app (as an admin: Settings → Agents) with the permissions you want to test, then:
 
 ```bash
 KEY=mcp_sk_...
@@ -315,13 +363,14 @@ curl -s $URL -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json'
   -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"acme_crm_deals_list","arguments":{"stage":"won"}}}'
 ```
 
-Also call `tools/list` without the header and with a non-admin user's key to prove the gating. In unit tests, build a context `{ user, tools: [], toolHandlers: new Map() }`, call the listener, assert which names were registered, then call `toolHandlers.get(name)!(args)` with services mocked.
+Also call `tools/list` without the header with a non-admin user's key, and with a key that has only your read permission, to prove the gating. In unit tests, build a context `{ user, tools: [], toolHandlers: new Map() }`, call the listener, assert which names were registered, then call `toolHandlers.get(name)!(args)` with services mocked.
 
 ## Checklist
 
 - [ ] Listener registered in `server.ts` for `mcp.tools_get` (string event name, no hard dependency on `@dashnex/mcp`).
 - [ ] Every tool name is `<namespace>_<address>_...`, snake_case, unique, at most 64 characters.
 - [ ] Registration is gated by role; user tools scoped to the caller; nothing sensitive is public.
+- [ ] Every tool, resource and prompt has `roles`, declared in `dashnex.json`; nothing that changes data sits under a read role.
 - [ ] `inputSchema` matches the handler's Zod schema, best made from it with `defineTool`.
 - [ ] Handlers: Zod-parse args, call services, catch every error; failures set `isError: true` and never show an internal message.
 - [ ] Tools that send something or cost money have a rate limit.

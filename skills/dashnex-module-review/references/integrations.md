@@ -66,7 +66,8 @@ Conventions to put in the proposal:
 - **MCP:** each tool as `<namespace>_<address>_<action>` (e.g. `acme_bookings_list`, `acme_bookings_cancel`; released names stay) with a
   one-line description and its main inputs; registered only for users with the right role
   (`hasRole(context.user, 'admin')` for owner tools; `user` tools only for the signed-in person's own
-  data); handlers call services and return
+  data); with the `roles` a limited key needs, the same read / write roles as the External API
+  ([mcp.md](../../dashnex/references/mcp.md#permissions-of-mcp-keys)); handlers call services and return
   `{ content: [{ type: 'text', text: JSON.stringify(result) }] }` (Style Guide § MCP Tools).
 - `<namespace>` is the package scope without `@` — the same one as
   [§ Marketplace: namespace](marketplace-rules.md#namespace).

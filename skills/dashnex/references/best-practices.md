@@ -379,6 +379,7 @@ defineTool({
   name: 'acme_crm_deals_create',
   description: 'Create a deal for a contact. Amounts are in cents.',
   args: dealSchema,
+  roles: ['acme_crm:write'],      // what a limited MCP key needs
   run: async (args) => ({ deal: await (await getDeals()).createDeal(args) }),
 }),
 ```
