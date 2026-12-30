@@ -9,6 +9,7 @@ Read before you store a secret, call an outside service, accept a URL or webhook
 - [URLs and webhooks from outside](#urls-and-webhooks-from-outside)
 - [Rendering HTML](#rendering-html)
 - [Browser code](#browser-code)
+- [What a visitor types is not proof](#what-a-visitor-types-is-not-proof)
 - [Privacy: installers, visitors and contacts](#privacy-installers-visitors-and-contacts)
 - [Code you ship](#code-you-ship)
 - [Checklist](#checklist)
@@ -82,6 +83,14 @@ export const decryptSecret = async (stored: string): Promise<string> => {
 - No secrets or tokens in client code, URLs, `localStorage` or `sessionStorage`. Use the auth fetch ([auth.md](auth.md)).
 - Return only what the current user may see: hiding a field in the UI doesn't protect it. Admin-only settings use `{ adminOnly: true }`.
 
+## What a visitor types is not proof
+
+Anyone can type another person's email, phone number or name. Until the visitor confirms it is theirs, for example with a code or link:
+
+- Keep what they typed on the new record only; don't change existing people or records.
+- Don't show or hint at what you already know about that person.
+- Don't let failed attempts by a stranger lock the real person out.
+
 ## Privacy: installers, visitors and contacts
 
 - **Don't track who installs or runs the module.** Don't collect or send out the admin's IP, details of the server or browser it runs on, environment variables, or "installed" / "heartbeat" pings carrying any of these. The module behaves the same in every app.
@@ -101,5 +110,6 @@ export const decryptSecret = async (stored: string): Promise<string> => {
 - [ ] Outside hosts and the data they get are in the README
 - [ ] User-entered URLs, redirects and webhooks are checked
 - [ ] Outside HTML is sanitized
+- [ ] Unconfirmed input changes and reveals nothing about existing people or records
 - [ ] Nothing about the installer or their server is collected
 - [ ] Contact data is removed on erase and delete, moved on merge

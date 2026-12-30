@@ -20,6 +20,9 @@ Read it before you start a module and again before every `dashnex module submit`
 | An event used to make another module act or to get data from it, or calling another module's HTTP routes with the admin's cookies. | Import the service that module exports, and export one from yours. | [events.md](../../dashnex/references/events.md#the-rule-collect-or-announce-never-command) |
 | Personal data about a contact that stays after the contact is erased. | Listen to `contacts.contact_deleted` and `contacts.contact_merged`. | [events.md](../../dashnex/references/events.md#erased-deleted-and-merged-contacts) |
 | README promises something the code doesn't do, or leaves out an event, a limit or an outside service. | Compare it with the code in every version. | [readme.md](readme.md) |
+| What a visitor typed is trusted as proof of who they are. | Until it is confirmed, change and reveal nothing about existing people or records. | [security.md](../../dashnex/references/security.md#what-a-visitor-types-is-not-proof) |
+| Works with a little data, fails or slows down with a lot. | Stay within the database limits and test with a realistic amount of data. | [database.md](../../dashnex/references/database.md#cloudflare-d1-constraints) |
+| A failure looks like success, or like there is no data. | Check every result, tell the user what failed and keep their input. | [ui.md](../../dashnex/references/ui.md#feedback-errors-confirmations-toasts) |
 
 ## Problems that come back in almost every review
 
