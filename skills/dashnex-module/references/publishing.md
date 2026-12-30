@@ -145,12 +145,14 @@ cd packages/crm && pnpm build && npm pack --dry-run
 - `https://npm.dashnex.com/` hosts `@dashnex/*` and every developer namespace. It has **no fallback to
   public npm** for those scopes.
 - `dashnex app pull` writes the app's `.npmrc` (`@dashnex:registry=…`, `@<namespace>:registry=…`, and a
-  token bound to your business). `module init` and `module submit` copy it into the module.
+  token bound to your business). `module init`, `module upload` and
+  `module submit` copy it into the module.
 - A business token can publish only package names that business has reserved.
-- `dashnex module submit` publishes with `--tag review`; developer publishes never move `latest`.
-  Unreviewed and rejected versions are visible only to your business. Approval makes the version
-  public and moves `latest` to it when it is the highest approved version.
-- Publish through `dashnex module submit`. A manual `npm publish` uploads a version but does not submit
+- `dashnex module upload` and `dashnex module submit` publish with `--tag review`; developer publishes never move `latest`.
+  Unreviewed and rejected versions are visible only to your business. The first version
+  becomes public when it is approved; an update when it is released. `latest` then moves to it when it is the
+  highest public version.
+- Publish through `dashnex module submit`, or `dashnex module upload` and submit in the portal. A manual `npm publish` uploads a version but does not submit
   it for review; run `dashnex module submit` afterwards (it skips publishing a version that already exists).
 
 ## Statuses
@@ -163,10 +165,11 @@ Module status on the Developers page:
 | `in_review` | A version waits for a decision | Wait; you cannot submit another |
 | `rejected` | Newest version rejected; issues on the module page | Fix, bump, submit |
 | `approved` | A version is approved, listing not published yet | Complete the Publish panel |
-| `live` | Listed (or, Licensed · Private, sellable); new approved versions release automatically | Ship new versions; edit listing |
+| `live` | Listed (or, Licensed · Private, sellable); an approved update is released automatically or when you choose | Ship new versions; edit listing |
 | `unpublished` | Was live, removed from the marketplace; installs keep working | Publish again (no review) |
 
-A live module can also show a newer version **In review** or **Rejected** next to its live version.
+A live module can also show a newer version **In review**, **Rejected**, **Approved** or **Scheduled** next to its live
+version.
 
 Submission statuses: `in_review` → `approved` | `rejected` (with issues). Reservation statuses:
 `reserved` → `submitted` (first submission) → `published` (first publish), or `expired` (not

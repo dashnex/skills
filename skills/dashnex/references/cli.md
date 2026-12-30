@@ -164,9 +164,10 @@ Run in the application folder. Full flow: [../../dashnex-module/references/lifec
 | Command | Arguments / flags | Does |
 |---|---|---|
 | `module init [address]` | `crm` or `@acme/crm`; `--all` create every reserved module missing from `packages/`; `--ci` (then pass an address or `--all` when several are missing) | Needs a module name reserved in the Developers program. Creates `packages/<address>` from the module template, sets the package name `@<namespace>/<address>`, rewrites the template's translation namespace and `/template` paths, copies the app's `.npmrc` (gitignored), adds `"@<namespace>/<address>": "link:packages/<address>"` to the app's `dependencies`. |
-| `module submit <package>` | `@acme/crm` (bare `crm` when held in one namespace) | Checks the reservation, that no version is in review and that `version` is higher than the last submitted; installs and builds the module, publishes it to the DashNex registry under the `review` dist-tag (skips if that version exists), and submits it for review. `latest` moves only after approval. Does **not** run tests — run `pnpm test` (or `dashnex check`) first. |
+| `module upload <package>` | `@acme/crm` (bare `crm` when held in one namespace); `--release-notes <text>` or `--release-notes-file <path>`; `--testing-notes <text>` or `--testing-notes-file <path>`; `--ci` | Installs, builds and uploads a new version **without** submitting it; the developer submits it on the module page in the portal. Works while another version is in review. A version can be uploaded only once. |
+| `module submit <package>` | `@acme/crm` (bare `crm` when held in one namespace); the same notes options and `--ci` | Checks the reservation, that no version is in review and that `version` is higher than the last submitted; installs and builds the module, publishes it to the DashNex registry under the `review` dist-tag (skips if that version exists), and submits it for review. `latest` moves only after approval, for an update when it is released. Does **not** run tests — run `pnpm test` (or `dashnex check`) first. |
 
-Both need the app's `.npmrc` with the registry token: deploy the app once, then `dashnex app pull`.
+All need the app's `.npmrc` with the registry token: deploy the app once, then `dashnex app pull`.
 
 ## Common workflows
 
@@ -273,7 +274,7 @@ Rules:
 ## Rules for agents
 
 - Read-only and local commands are safe to run: `whoami`, `app status`, `bindings`, `router`, `check`, `build`, `install`, `dev`, `db migrate` (local), `i18n check/scan`, `app tail`.
-- Ask the user before: `app push`, `app deploy`, `module submit` (they publish), `--remote` database commands, `secrets set/delete`, `app pull` into a folder with local changes, `app push --force`, `app clear`, and always before `app delete`.
+- Ask the user before: `app push`, `app deploy`, `module upload`, `module submit` (they publish), `--remote` database commands, `secrets set/delete`, `app pull` into a folder with local changes, `app push --force`, `app clear`, and always before `app delete`.
 - Don't lose work: commit or back up local changes before `app pull`; never run `app pull --yes` (or `--ci`) in a folder with unpushed edits — it overwrites files changed on both sides and deletes remotely deleted files you modified. Run pull interactively and show the user each diff.
 - On `Remote application has changes you don't have locally`, run `app pull`, not `--force`. Use `--force` only after showing the user its replace/delete list and getting a yes; never combine `--force --yes` on your own.
 - Read push's deletion list before confirming: a module folder you didn't mean to remove means it is missing locally — answer no.

@@ -15,7 +15,7 @@ submitting, or when a `dashnex module` command fails.
 7. [Develop](#7-develop)
 8. [Test](#8-test)
 9. [Self-review](#9-self-review)
-10. [Submit: `dashnex module submit`](#10-submit-dashnex-module-submit)
+10. [Submit: `dashnex module submit`](#10-submit-dashnex-module-submit) (or upload, then submit in the portal)
 11. [Review and decision](#11-review-and-decision)
 12. [Publish the listing](#12-publish-the-listing)
 13. [New versions](#13-new-versions)
@@ -31,8 +31,9 @@ dashnex module init <package>        → packages/<address>/, linked into the ap
 develop: pnpm build (module) + dashnex install && dashnex dev (app)
 test → self-review (dashnex-module-review skill) → README
 dashnex module submit <package>      → build, publish to the registry, In review
+   or: dashnex module upload <package>, then Submit on the module page
 approved → publish the listing (Live)      rejected → fix, bump version, submit again
-new version → bump → submit → approved → released to new and existing installs
+new version → bump → submit → approved → released automatically, or when you choose
 ```
 
 All `dashnex module` commands run in the **app root** (the folder with `dashnex.json`), for the business
@@ -200,8 +201,26 @@ fix every `Fix:` finding, and decide on the `Consider:` ones. Make sure the READ
 
 ```bash
 cd packages/crm && pnpm version patch && cd ../..    # every submission needs a higher version
-dashnex module submit @acme/crm                     # bare `crm` works when it's held in one namespace
+dashnex module submit @acme/crm \
+  --release-notes-file RELEASE_NOTES.md \
+  --testing-notes-file TESTING_NOTES.md             # bare `crm` works when it's held in one namespace
 ```
+
+Two ways to submit, with the same review:
+
+- **From the CLI:** `dashnex module submit` builds, uploads and submits in one step.
+- **From the portal:** `dashnex module upload` builds and uploads only (also while another version is in review).
+  Then open the module page in Developers, press **Submit**, choose the version and check the notes.
+
+Both commands take the notes, as text or from a Markdown file (up to 5,000 characters each, paths relative to the
+folder you run the command in):
+
+| Option | For |
+|---|---|
+| `--release-notes` / `--release-notes-file` | Buyers: what is new in this version. Needed before an update can be released; you can also add or edit them after approval, until the release. |
+| `--testing-notes` / `--testing-notes-file` | DashNex only: where to look, steps and test accounts. Use test accounts made for the review, never real credentials. |
+
+Notes can't be changed while the version is in review. Each version can be uploaded once and submitted once.
 
 What it does, in order (a failure stops it there):
 
@@ -230,6 +249,8 @@ What it does, in order (a failure stops it there):
 | `You hold crm in … namespaces. Run the command with the full name …` | Server `ambiguous_address`. |
 | `Join the Developers program first: …` | Server `agreement_required` (a new agreement version must be accepted). |
 | `@acme/crm@1.0.1 is not in the registry. Publish it first.` | Server `version_not_published`: publishing didn't land → run submit again. |
+| `Use --release-notes or --release-notes-file, not both.` | Pass each note as text or as a file. |
+| `The notes couldn't be saved. Add them when you submit the version.` | `module upload` uploaded the version without its notes → add them in the Submit window. |
 | `Could not reach DashNex API. …` | Network/API failure → run submit again (an already-published version is not republished). |
 
 Published versions are **immutable**: a version number can never be published twice, even after a
@@ -244,19 +265,23 @@ rejection. Always bump.
   and **Fix** (must change) or **Consider** (suggestion).
 - The business owner gets an email with the decision:
   - **Approved** — possibly with notes from the reviewer (advice that blocks nothing; shown on the module
-    page too). The registry's `latest` moves to this version when it is the highest approved one.
+    page too). A first version becomes public in the registry now, an update when it is
+    released ([New versions](#13-new-versions)).
   - **Rejected** — the module page shows "Version x was rejected", the issues in full with a copy button
     (paste them into your AI agent), and any reviewer screenshots for 30 days.
 - To resubmit: fix every issue → `pnpm version patch` in the module folder → `dashnex module submit`.
 
 ## 12. Publish the listing
 
-After the first approval the module is **Approved** with a **Publish** panel:
+You can prepare the listing before the first approval, so the module is ready to go live. After the first approval
+the module is **Approved** with a **Publish** panel:
 
 | Field | Rule |
 |---|---|
 | Icon | Business logo by default, or a custom square PNG/JPEG/WebP, at least 512×512, up to 2 MB. |
 | Description | One line, 1–160 characters — what buyers see in the App Marketplace. |
+| Full description | Markdown, up to 5,000 characters — optional. |
+| Images | Up to 8 desktop or phone screenshots — optional. |
 | Pricing (Direct) | **Free**, or **Paid**: price in DNX (≥ 1) and billing **One time / Monthly / Yearly**. |
 | Visibility (Licensed) | **Public** (listed with an Order link to your sales page) or **Private** (not listed). |
 | Offer IDs (Licensed) | At least one Offer or Bump ID from your app's offers; each ID belongs to one module. |
@@ -273,10 +298,15 @@ no new review.
 
 1. Change the code, update README and CHANGELOG, raise `peerDependencies` minimums for new platform APIs.
 2. Bump: `pnpm version patch|minor|major` in the module folder ([publishing.md](publishing.md#versions)).
-3. `dashnex module submit <package>` — the same review as the first version.
+3. `dashnex module submit <package>` (or upload and submit in the portal), with release notes — the same review as
+   the first version.
 4. While it is reviewed, the live version stays on sale; the page shows e.g. **Live · v1.0.1** and
    **v1.1.0 In review** (or Rejected — the live version is not affected).
-5. On approval the new version is **released automatically** — no second Publish. New installs get it;
-   existing installs see **Update** on the module and get it with their next app redeploy.
+5. On approval, **Release after approval** (module page → Listing) decides what happens:
+   - **Automatic** — the version goes live at once. Without release notes it waits and goes live when you save them.
+   - **Manual** — the version waits as **Approved**. Press **Release now**, or choose a date and it goes live by itself.
+   New modules start on Manual; modules published before December 30, 2026 stay on Automatic until you change it.
+6. Once released, new installs get the version; existing installs see **Update** on the module and get it with their
+   next app redeploy. Until then buyers keep the current live version.
 
 Statuses, versions and release notes: [publishing.md](publishing.md).
