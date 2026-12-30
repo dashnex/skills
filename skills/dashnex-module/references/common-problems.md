@@ -20,9 +20,9 @@ Read it before you start a module and again before every `dashnex module submit`
 | An event used to make another module act or to get data from it, or calling another module's HTTP routes with the admin's cookies. | Import the service that module exports, and export one from yours. | [events.md](../../dashnex/references/events.md#the-rule-collect-or-announce-never-command) |
 | Personal data about a contact that stays after the contact is erased. | Listen to `contacts.contact_deleted` and `contacts.contact_merged`. | [events.md](../../dashnex/references/events.md#erased-deleted-and-merged-contacts) |
 | README promises something the code doesn't do, or leaves out an event, a limit or an outside service. | Compare it with the code in every version. | [readme.md](readme.md) |
-| A visitor types an email and is treated as its owner: the form changes that client's saved details, shows them, or lets a stranger lock the client out. | Until the email is confirmed, keep what was typed on the new record only and reveal nothing about the existing client. | [security.md](../../dashnex/references/security.md#an-email-someone-typed-is-not-proof) |
-| Works with a few records and fails with more: over 100 values in one query, or a search text over 50 bytes. | Split `inArray` lists and multi-row inserts, search with `instr()`, and try the module with 10, 100 and 200 records. | [database.md](../../dashnex/references/database.md#cloudflare-d1-constraints) |
-| A failure looks like success or like an empty list: "Saved" when nothing was saved, "No deals yet" when the request failed. | Check the result of every call, show the error with a way to try again, and keep what the user typed. | [ui.md](../../dashnex/references/ui.md#feedback-errors-confirmations-toasts) |
+| What a visitor typed is trusted as proof of who they are. | Until it is confirmed, change and reveal nothing about existing people or records. | [security.md](../../dashnex/references/security.md#what-a-visitor-types-is-not-proof) |
+| Works with a little data, fails or slows down with a lot. | Stay within the database limits and test with a realistic amount of data. | [database.md](../../dashnex/references/database.md#cloudflare-d1-constraints) |
+| A failure looks like success, or like there is no data. | Check every result, tell the user what failed and keep their input. | [ui.md](../../dashnex/references/ui.md#feedback-errors-confirmations-toasts) |
 
 ## Problems that come back in almost every review
 

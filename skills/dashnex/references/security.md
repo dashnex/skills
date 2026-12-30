@@ -9,7 +9,7 @@ Read before you store a secret, call an outside service, accept a URL or webhook
 - [URLs and webhooks from outside](#urls-and-webhooks-from-outside)
 - [Rendering HTML](#rendering-html)
 - [Browser code](#browser-code)
-- [An email someone typed is not proof](#an-email-someone-typed-is-not-proof)
+- [What a visitor types is not proof](#what-a-visitor-types-is-not-proof)
 - [Privacy: installers, visitors and contacts](#privacy-installers-visitors-and-contacts)
 - [Code you ship](#code-you-ship)
 - [Checklist](#checklist)
@@ -83,15 +83,13 @@ export const decryptSecret = async (stored: string): Promise<string> => {
 - No secrets or tokens in client code, URLs, `localStorage` or `sessionStorage`. Use the auth fetch ([auth.md](auth.md)).
 - Return only what the current user may see: hiding a field in the UI doesn't protect it. Admin-only settings use `{ adminOnly: true }`.
 
-## An email someone typed is not proof
+## What a visitor types is not proof
 
-Anyone can type another person's email into a public form. Until a code or link sent to that address is confirmed:
+Anyone can type another person's email, phone number or name. Until the visitor confirms it is theirs, for example with a code or link:
 
-- Keep what was typed on the new record only (the booking, the request, the sign-up). Don't change the existing contact or client: no new address, answers, tags or consent.
-- Don't show or hint at what you already know. Answer the same way whether the email is known or not, and don't prefill saved details.
-- Don't let a stranger lock the real person out. Count wrong codes per sign-in attempt, with a higher limit per email as a backstop, and keep earlier codes valid until they expire.
-
-Once the address is confirmed, copy the details to the contact.
+- Keep what they typed on the new record only; don't change existing people or records.
+- Don't show or hint at what you already know about that person.
+- Don't let failed attempts by a stranger lock the real person out.
 
 ## Privacy: installers, visitors and contacts
 
@@ -112,6 +110,6 @@ Once the address is confirmed, copy the details to the contact.
 - [ ] Outside hosts and the data they get are in the README
 - [ ] User-entered URLs, redirects and webhooks are checked
 - [ ] Outside HTML is sanitized
-- [ ] A typed email changes and reveals nothing about an existing contact until it is confirmed
+- [ ] Unconfirmed input changes and reveals nothing about existing people or records
 - [ ] Nothing about the installer or their server is collected
 - [ ] Contact data is removed on erase and delete, moved on merge
